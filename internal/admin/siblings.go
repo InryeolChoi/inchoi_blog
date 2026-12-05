@@ -31,12 +31,7 @@ func (s *Server) handleSiblings(w http.ResponseWriter, r *http.Request) {
 // applyOrder는 사람이 옮긴 순서를 그대로 쓴다. 목록의 i번째 글에 sort_order = i,
 // sort_order_manual = 1을 적는다.
 //
-// # 왜 목록 전원에게 쓰나
-//
-// **한 글만 표시해서는 옮긴 대로 안 선다.** 화면은 사람이 정한 글을 맨 앞에
-// 세우고 나머지는 제목으로 다시 세우므로(web.sortPosts), 한 편만 켜면 그
-// 한 편이 맨 위로 갈 뿐 나머지 순서는 그대로다. 목록이 통째로 사람 것이어야
-// 적어둔 차례가 곧 화면의 차례가 된다.
+// 작성 시각이 같은 글 전원의 순서를 기록해야 옮긴 차례가 화면에 반영된다.
 //
 // # 왜 slug로 받나
 //

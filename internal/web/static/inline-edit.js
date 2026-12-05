@@ -209,15 +209,12 @@
         value: post.parentSlug || "", placeholder: "부모 글의 slug" });
       var orderIn = el("input", { class: "edit-meta-in", type: "number",
         value: String(post.sortOrder || 0) });
-      // **순서를 적는 것만으로는 화면이 안 바뀐다.** 공개 목록은 sort_order를
-      // 안 믿는다 — 이관이 채운 값이 분 단위 created_time 순위라 시리즈가
-      // 엇갈리기 때문이다(web.sortPosts). 사람이 정한 순서만 예외로 따르므로
-      // (migrations/005의 sort_order_manual) 그 표시를 여기서 켠다.
+      // 수동 순서는 작성 시각이 같은 글에 적용한다.
       var manualIn = el("input", { class: "edit-meta-chk", type: "checkbox",
-        title: "켜면 목록이 제목 번호 대신 이 순서를 따른다. 순서를 정한 글은 맨 앞에 선다" });
+        title: "작성 시각이 같은 글 안에서 이 순서를 적용한다" });
       manualIn.checked = !!post.sortOrderManual;
-      var dateIn = el("input", { class: "edit-meta-in", type: "date",
-        value: (post.createdAt || "").slice(0, 10) });
+      var originalDate = (post.createdAt || "").slice(0, 10);
+      var dateIn = el("input", { class: "edit-meta-in", type: "date", value: originalDate });
 
       // 선택지는 늦게 온다. 그동안에도 지금 값은 잃지 않는다 — 못 가져오면
       // 옛 값 그대로 되돌려 보낸다(아래 read가 그 자리를 지킨다).
@@ -272,7 +269,7 @@
           list.appendChild(row);
         });
         orderBox.appendChild(el("p", { class: "edit-sibs-cap",
-          text: "이 분류 화면에 서는 차례다. 저장하면 이대로 보인다." }));
+          text: "작성 시각이 같은 글의 순서만 바꿀 수 있습니다." }));
         orderBox.appendChild(list);
         current = items;
       }
@@ -342,7 +339,7 @@
             sortOrder: Number(orderIn.value) || 0,
             sortOrderManual: manualIn.checked,
             siblingOrder: order || [],
-            originalCreatedAt: dateIn.value,
+            originalCreatedAt: dateIn.value === originalDate ? (post.createdAt || "") : dateIn.value,
           };
         },
         // orderChanged는 사람이 목록에서 실제로 옮겼는지다. 받아온 그대로면
@@ -539,7 +536,7 @@
         m.sortOrder !== (post.sortOrder || 0) ||
         m.sortOrderManual !== !!post.sortOrderManual ||
         meta.orderChanged() ||
-        m.originalCreatedAt !== (post.createdAt || "").slice(0, 10) ||
+        m.originalCreatedAt !== (post.createdAt || "") ||
         m.categoryId !== post.categoryId;
     }
     function guard(e) {

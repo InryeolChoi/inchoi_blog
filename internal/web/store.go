@@ -43,14 +43,9 @@ type PostSummary struct {
 	// status와 축이 다르다 — draft이면서 비공개인 글이 있을 수 있다.
 	Visibility string
 	SortOrder  int
-	// CreatedAt은 노션 원본의 작성일이다(이관 시점이 아니다).
-	// sort_order가 이 값에서 나온 목록이 많아서, 순서가 이상해 보일 때
-	// 근거를 눈으로 확인할 수 있게 목록에 같이 찍는다.
+	// CreatedAt은 공개 목록에 표시하는 원본 작성일이다.
 	CreatedAt sql.NullTime
-	// ManualOrder는 이 글의 sort_order를 **사람이 정했다**는 표시다
-	// (migrations/005). 참이면 sortPosts가 제목으로 다시 세우지 않는다 —
-	// 그 재정렬은 created_time에서 나온 못 믿을 값을 위한 것이지, 사람이
-	// 직접 적어둔 순서까지 뒤집으라는 뜻이 아니다.
+	// ManualOrder는 작성 시각이 같거나 없는 글에 적용하는 수동 순서다.
 	ManualOrder bool
 	// OriginalPath는 노션에서 이 글이 있던 경로다(`A > B > 제목`).
 	// **categorize가 평평하게 만든 층이 여기 남아 있다** — 카테고리 화면이
@@ -296,17 +291,9 @@ func scanPostSummaries(rows *sql.Rows) ([]PostSummary, error) {
 	return out, rows.Err()
 }
 
-// PostsInCategory는 카테고리에 직접 붙은 글을 sort_order 순으로 돌려준다.
-// 상단에 본문을 이미 펼친 표지 글은 목록에서 빼고, 하위 카테고리의 글도 포함하지 않는다.
-//
-// parent_id로 계층을 되살려 중첩된 형태로 돌려준다. 노션 계층이 카테고리 3단계보다
-// 깊었던 글들은 같은 카테고리 안에서 서로 부모-자식이라, 그냥 나열하면 한 층으로
-// 평평해진다.
-// **분류를 통째로 받는다.** 어떤 순서로 세울지가 분류에 따라 다른데
-// (recentfirst.go), id만 받으면 그 판정을 부르는 쪽마다 따로 해야 한다 —
-// 화면과 편집기의 `형제 순서` 패널이 서로 다른 차례를 보게 되는 자리다.
-func (s *store) PostsInCategory(cat Category) ([]PostSummary, error) {
-	categoryID := cat.ID
+// PostsInCategory는 카테고리의 직속 글을 최신순으로 돌려준다.
+// 표지 글은 빼고 parent_id로 하위 글을 묶는다.
+func (s *store) PostsInCategory(categoryID int64) ([]PostSummary, error) {
 	rows, err := s.db.Query(`
 		SELECT `+postColumns+`
 		FROM posts p
@@ -322,13 +309,7 @@ func (s *store) PostsInCategory(cat Category) ([]PostSummary, error) {
 		return nil, err
 	}
 	sortPosts(flat)
-	nested := nestPosts(flat)
-	// 일지처럼 쌓이는 분류는 최근 글이 맨 앞이다. 읽는 차례가 곧 쓴 차례의
-	// 역순인 자리라, 새 글이 아래로 밀리면 매번 끝까지 내려가야 한다.
-	if recentFirstCategory(cat.Slug) {
-		sortNewestFirst(nested)
-	}
-	return nested, nil
+	return nestPosts(flat), nil
 }
 
 // recentLimit은 홈에 세울 최근 글 수다. 홈은 표제지가 주인공이라 목록이
@@ -522,35 +503,27 @@ func scanNumber(rs []rune, i int) (int, int) {
 	return i, v
 }
 
-// sortPosts는 목록을 제목 앞 번호대로 다시 세운다.
-//
-// **sort_order를 믿을 수 없어서 필요하다.** 데이터베이스 행의 sort_order는
-// created_time 순위에서 나왔는데(노션이 DB 뷰의 화면 순서를 API로 안 준다),
-// created_time은 분 단위라 한 번에 만든 글이 같은 값을 갖는다. 그래서
-// "10. 무중단 배포"가 "2. 테스트 코드"보다 앞에 오는 목록이 실제로 있다.
-// 제목 앞 번호는 사람이 직접 붙인 것이라 이보다 훨씬 믿을 만하다.
-//
-// 번호가 없는 글은 **번호 있는 글들 사이에 끼우지 않고 뒤로 보낸다.** 어느
-// 번호 옆에 놓아야 하는지 알 방법이 없어서다.
-//
-// 그 뒤쪽은 **제목 자연 정렬**로 세운다(naturalCompare). 예전에는 들어온 순서
-// (sort_order, title)를 그대로 썼는데, 그 sort_order가 created_time 순위라
-// `practice problem 1 / 2022년 탐자 1차 / practice problem 2 / 연습문제 …`처럼
-// 시리즈가 서로 엇갈려 보였다. 제목에 이미 번호가 적혀 있는데 그걸 안 읽고
-// 작성 시각을 따르는 것이라, 없는 순서를 지어내는 것과는 반대쪽 문제였다.
-//
-// # 사람이 정한 순서는 예외다
-//
-// **불신의 근거는 "이 값이 created_time에서 나왔다"는 것이지 "sort_order라서"가
-// 아니다.** 사람이 직접 적어둔 순서(ManualOrder)까지 제목으로 뒤집으면, 정하라고
-// 만든 자리가 무시되는 셈이다. 실제로 `다변량분석 : 코드` 12편이 그랬다 — 표에
-// 0~11을 적고 반영했는데 화면은 가나다순이었다.
-//
-// 그런 글은 **맨 앞에 자기 순서대로** 놓고, 나머지는 그 뒤에 예전 규칙으로
-// 세운다. 섞인 목록에서 "전부 sort_order"로 돌아서면 나머지 글들이 못 믿을
-// created_time 순서로 되돌아가고, 반대로 무시하면 사람이 정한 것이 사라진다.
+// comparePostDates는 최신 작성 시각부터 비교한다. 날짜가 없으면 뒤에 둔다.
+func comparePostDates(a, b sql.NullTime) int {
+	if a.Valid && b.Valid {
+		return b.Time.Compare(a.Time)
+	}
+	if a.Valid {
+		return -1
+	}
+	if b.Valid {
+		return 1
+	}
+	return 0
+}
+
+// sortPosts는 원본 작성일 내림차순이다. 작성 시각이 같거나 모두 없으면
+// 수동 순서, 제목 앞 번호, 제목 자연 정렬을 차례로 적용한다.
 func sortPosts(in []PostSummary) {
 	sort.SliceStable(in, func(i, j int) bool {
+		if cmp := comparePostDates(in[i].CreatedAt, in[j].CreatedAt); cmp != 0 {
+			return cmp < 0
+		}
 		if in[i].ManualOrder != in[j].ManualOrder {
 			return in[i].ManualOrder
 		}
@@ -629,7 +602,7 @@ func nestPosts(flat []PostSummary) []PostSummary {
 	return out
 }
 
-// ChildPosts는 글의 직속 하위 글을 sort_order 순으로 돌려준다.
+// ChildPosts는 글의 직속 하위 글을 최신순으로 돌려준다.
 // 카테고리가 달라도 포함한다. 계층은 카테고리와 별개다.
 func (s *store) ChildPosts(postID int64) ([]PostSummary, error) {
 	rows, err := s.db.Query(`

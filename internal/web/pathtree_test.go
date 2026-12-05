@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 이 파일이 지키는 것은 하나다: **조용히 반만 묶지 않는다.**
@@ -163,5 +164,26 @@ func TestCategoryPageRendersPathTree(t *testing.T) {
 	body := get(t, testServer(t), "/dev/language").Body.String()
 	if strings.Contains(body, "pathgroup") && !strings.Contains(body, "class=\"list\"") {
 		t.Error("이름표만 있고 목록이 없다")
+	}
+}
+
+func TestPathTreeListsNewestFirstWithinGroups(t *testing.T) {
+	var posts []PostSummary
+	for _, group := range []string{"A", "B"} {
+		for day := 1; day <= 6; day++ {
+			title := "글 " + itoa(day)
+			row := post(title, "개발 > "+group+" > "+title)
+			row.CreatedAt = sql.NullTime{Time: time.Date(2025, 12, day, 0, 0, 0, 0, time.UTC), Valid: true}
+			posts = append(posts, row)
+		}
+	}
+	groups := pathTree(cat("개발"), posts)
+	if len(groups) != 2 {
+		t.Fatalf("경로별 그룹을 만들지 못했다: %v", groups)
+	}
+	for _, group := range groups {
+		if len(group.Children) != 6 || group.Children[0].Name() != "글 6" || group.Children[5].Name() != "글 1" {
+			t.Errorf("%s의 글이 최신순이어야 한다: %v", group.Name(), group.Children)
+		}
 	}
 }

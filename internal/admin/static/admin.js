@@ -1736,17 +1736,15 @@
       class: "ad-input", type: "number", id: "ad-sort", min: "0",
       value: String(post.sortOrder || 0),
     });
-    // **순서를 적는 것만으로는 화면이 안 바뀐다.** 공개 목록은 sort_order를
-    // 안 믿는다 — 이관이 채운 값이 분 단위 created_time 순위라 시리즈가
-    // 엇갈리기 때문이다(web.sortPosts). 사람이 정한 순서만 예외로 따르므로
-    // (migrations/005의 sort_order_manual) 그 표시를 여기서 켠다.
+    // 수동 순서는 작성 시각이 같은 글에 적용한다.
     var manualInput = el("input", {
       class: "ad-check", type: "checkbox", id: "ad-sort-manual",
-      title: "켜면 목록이 제목 번호 대신 이 순서를 따른다. 순서를 정한 글은 맨 앞에 선다",
+      title: "작성 시각이 같은 글 안에서 이 순서를 적용한다",
     });
     manualInput.checked = !!post.sortOrderManual;
+    var originalDate = dateValue(post.createdAt);
     var dateInput = el("input", {
-      class: "ad-input", type: "date", id: "ad-date", value: dateValue(post.createdAt),
+      class: "ad-input", type: "date", id: "ad-date", value: originalDate,
     });
 
     // ── 순서를 목록에서 옮긴다 ────────────────────────────────────
@@ -1781,7 +1779,7 @@
         list.appendChild(row);
       });
       orderBox.appendChild(el("p", { class: "ad-sibs-cap",
-        text: "이 분류 화면에 서는 차례다. 저장하면 이대로 보인다." }));
+        text: "작성 시각이 같은 글의 순서만 바꿀 수 있습니다." }));
       orderBox.appendChild(list);
       siblings = items;
     }
@@ -2075,7 +2073,7 @@
         sortOrder: Number(sortInput.value) || 0,
         sortOrderManual: manualInput.checked,
         siblingOrder: order || [],
-        originalCreatedAt: dateInput.value || "",
+        originalCreatedAt: dateInput.value === originalDate ? (post.createdAt || "") : dateInput.value,
       };
       saving = true;
       bodyPane.inert = true;

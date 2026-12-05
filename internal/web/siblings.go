@@ -38,7 +38,7 @@ type SiblingList struct {
 	// Reason이 비어 있을 때만 순서를 정할 수 있다. 비어 있지 않으면 왜 못
 	// 정하는지를 사람이 읽을 말로 담는다.
 	Reason string `json:"reason"`
-	// Items는 **화면 순서 그대로**다.
+	// Items는 작성 시각이 같은 항목의 화면 순서다.
 	Items []Sibling `json:"items"`
 }
 
@@ -71,15 +71,9 @@ func SiblingOrder(db *sql.DB, slug string) (SiblingList, error) {
 	if cat.CoverPostSlug == slug {
 		return SiblingList{Reason: "이 글은 이 분류의 표지다. 본문이 목록 위에 통째로 펼쳐지므로 목록에 서지 않는다."}, nil
 	}
-	// **날짜순으로 세우는 분류는 순서를 따로 정할 수 없다**(recentfirst.go).
-	// 여기서 옮겨봐야 다음에 쓴 글이 그 앞에 서므로, 되지도 않는 일을
-	// 되는 것처럼 보여주지 않는다.
-	if recentFirstCategory(cat.Slug) {
-		return SiblingList{Reason: "이 분류는 최근에 쓴 글이 늘 맨 앞에 서도록 날짜순으로 세운다. 그래서 순서를 따로 정할 수 없다."}, nil
-	}
 	_, basePath := crumbs(post.Trail)
 
-	posts, err := st.PostsInCategory(*cat)
+	posts, err := st.PostsInCategory(cat.ID)
 	if err != nil {
 		return SiblingList{}, err
 	}
@@ -130,12 +124,10 @@ func SiblingOrder(db *sql.DB, slug string) (SiblingList, error) {
 		return got, nil
 	}
 
-	// 목록에 없으면 **표지 본문이 펼친 상자**를 본다. 그 상자의 차례도
-	// **목록과 같은 규칙**이 정한다 — InlineDBGroups가 마지막에 sortPosts를
-	// 부르므로 사람이 정한 순서가 거기서도 그대로 이긴다. 수리통계1처럼 표지가
-	// 전부 안내하는 분류가 실제로 그렇고, 그런 글이 공개 946편 중 573편이다.
+	// 목록에 없으면 표지 본문이 펼친 상자를 본다. InlineDBGroups도 같은
+	// 정렬을 적용하므로 작성 시각이 같은 행의 순서를 바꿀 수 있다.
 	for _, rows := range lists {
-		if found := siblingsInNest(rows, slug); found.Reason == "" {
+		if found := siblingsInNest(rows, slug); found.Reason != notInList {
 			return found, nil
 		}
 	}
@@ -180,7 +172,9 @@ func siblingsInNest(posts []PostSummary, slug string) SiblingList {
 			if p.Slug == slug {
 				out := make([]Sibling, 0, len(level))
 				for _, q := range level {
-					out = append(out, Sibling{Slug: q.Slug, Title: q.Title, Current: q.Slug == slug})
+					if comparePostDates(q.CreatedAt, p.CreatedAt) == 0 {
+						out = append(out, Sibling{Slug: q.Slug, Title: q.Title, Current: q.Slug == slug})
+					}
 				}
 				found = out
 				return
@@ -194,15 +188,12 @@ func siblingsInNest(posts []PostSummary, slug string) SiblingList {
 	if found == nil {
 		return SiblingList{Reason: notInList}
 	}
-	return SiblingList{Items: found}
+	return reorderableSiblings(found)
 }
 
 // siblingsInTree는 경로로 되살린 층에서 그 글이 있는 층을 찾는다.
 //
-// **이름표가 섞인 층은 거절한다.** 이름표는 posts에 행이 없는 마디라
-// (`Untitled` 같은 인라인 데이터베이스) 순서를 적어둘 자리가 없다. 그런데
-// sortNodes가 사람이 정한 순서를 맨 앞에 놓으므로, 글에만 순서를 매기면
-// **이름표가 통째로 아래로 밀린다** — 사람이 옮긴 적 없는 것이 움직인다.
+// 작성일 없는 글과 같은 층에 이름표가 있으면 순서를 정할 수 없다.
 func siblingsInTree(nodes []PostNode, slug string) SiblingList {
 	var found *SiblingList
 	var walk func([]PostNode)
@@ -210,23 +201,26 @@ func siblingsInTree(nodes []PostNode, slug string) SiblingList {
 		if found != nil {
 			return
 		}
-		here := false
+		var current *PostSummary
 		for _, n := range level {
 			if n.Post != nil && n.Post.Slug == slug {
-				here = true
+				current = n.Post
 				break
 			}
 		}
-		if here {
+		if current != nil {
 			out := make([]Sibling, 0, len(level))
 			for _, n := range level {
-				if n.Post == nil {
+				if n.Post == nil && !current.CreatedAt.Valid {
 					found = &SiblingList{Reason: "이 목록에는 글이 아닌 이름표(" + n.Label + ")가 섞여 있다. 이름표에는 순서를 적을 자리가 없어서, 글만 옮기면 이름표가 통째로 아래로 밀린다."}
 					return
 				}
-				out = append(out, Sibling{Slug: n.Post.Slug, Title: n.Post.Title, Current: n.Post.Slug == slug})
+				if n.Post != nil && comparePostDates(n.Post.CreatedAt, current.CreatedAt) == 0 {
+					out = append(out, Sibling{Slug: n.Post.Slug, Title: n.Post.Title, Current: n.Post.Slug == slug})
+				}
 			}
-			found = &SiblingList{Items: out}
+			list := reorderableSiblings(out)
+			found = &list
 			return
 		}
 		for _, n := range level {
@@ -238,4 +232,11 @@ func siblingsInTree(nodes []PostNode, slug string) SiblingList {
 		return SiblingList{Reason: notInList}
 	}
 	return *found
+}
+
+func reorderableSiblings(items []Sibling) SiblingList {
+	if len(items) < 2 {
+		return SiblingList{Reason: "목록은 최신순으로 표시됩니다. 작성 시각이 같은 글끼리 순서를 바꿀 수 있습니다."}
+	}
+	return SiblingList{Items: items}
 }

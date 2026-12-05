@@ -217,16 +217,13 @@ func (n *pathNode) build() []PostNode {
 	return out
 }
 
-// sortNodes는 형제를 목록과 같은 규칙으로 세운다 — 사람이 정한 순서가 맨 앞,
-// 그다음 제목 앞 번호, 그 뒤는 자연 정렬이다(sortPosts와 같다).
-//
-// **이름표도 같은 자리에서 함께 센다.** 원래 형제였던 것들이라, 글만 따로
-// 세우면 `3. HTTP 메시지`와 `4. 커넥션 관리` 사이에 번호 없는 이름표가 낀다.
+// sortNodes는 글 목록과 같은 최신순을 적용한다. 이름표에는 작성일이 없다.
 func sortNodes(in []PostNode) {
 	rows := make([]PostSummary, len(in))
 	for i, n := range in {
 		rows[i] = PostSummary{ID: int64(i), Title: n.Name()}
 		if n.Post != nil {
+			rows[i].CreatedAt = n.Post.CreatedAt
 			rows[i].SortOrder = n.Post.SortOrder
 			rows[i].ManualOrder = n.Post.ManualOrder
 		}

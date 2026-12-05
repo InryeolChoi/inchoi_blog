@@ -6,11 +6,7 @@ import (
 	"testing"
 )
 
-// 일지처럼 쌓이는 분류는 **최근에 쓴 글이 맨 앞**이다(2026-09-08, `라이프`).
-//
-// 기본 순서는 읽는 차례라(제목 앞 번호 → 자연 정렬) 새 글이 아래로 밀린다.
-// 그런 자리에서는 매번 끝까지 내려가야 새 글을 본다.
-func TestLifeListsNewestFirst(t *testing.T) {
+func TestCategoriesListNewestFirst(t *testing.T) {
 	sqlDB := testDB(t)
 	exec := execer(t, sqlDB)
 
@@ -20,9 +16,9 @@ func TestLifeListsNewestFirst(t *testing.T) {
 	exec(`INSERT INTO categories (id, name, slug, sort_order) VALUES (2, '개발', 'dev', 1)`)
 	post := func(id int, slug, title, date string, cat int) {
 		exec(`INSERT INTO posts (id, slug, title, body, status, source, category_id,
-		                         sort_order, original_created_at, created_at, updated_at)
-		      VALUES (?, ?, ?, '본문', 'unlisted', 'notion', ?, 0, ?, datetime('now'), datetime('now'))`,
-			id, slug, title, cat, date)
+		                         sort_order, sort_order_manual, original_created_at, created_at, updated_at)
+		      VALUES (?, ?, ?, '본문', 'unlisted', 'notion', ?, 0, ? = '2024-01-01', ?, datetime('now'), datetime('now'))`,
+			id, slug, title, cat, date, date)
 	}
 	for i, c := range []int{1, 2} {
 		post(10+i*10, "a-"+itoa(c), "가 글", "2024-01-01", c)
@@ -46,18 +42,16 @@ func TestLifeListsNewestFirst(t *testing.T) {
 		return out
 	}
 
-	if got := strings.Join(titles("/life"), " "); got != "나 글 가 글 다 글" {
-		t.Errorf("라이프가 %q다. 최근 글부터인 \"나 글 가 글 다 글\"이어야 한다", got)
-	}
-	// 다른 분류는 그대로 읽는 차례다. 규칙이 새는지 함께 본다.
-	if got := strings.Join(titles("/dev"), " "); got != "가 글 나 글 다 글" {
-		t.Errorf("개발이 %q다. 예전 규칙대로 \"가 글 나 글 다 글\"이어야 한다", got)
+	for _, path := range []string{"/life", "/dev"} {
+		if got := strings.Join(titles(path), " "); got != "나 글 가 글 다 글" {
+			t.Errorf("%s 글 순서는 %q다. 최근 글부터인 %q여야 한다", path, got, "나 글 가 글 다 글")
+		}
 	}
 }
 
 // 날짜 없는 글은 뒤로 보낸다. 어느 날짜 옆에 놓을지 알 방법이 없다 —
 // 번호 없는 글을 번호 있는 글 사이에 안 끼우는 것과 같은 판단이다.
-func TestLifePutsUndatedPostsLast(t *testing.T) {
+func TestCategoryPutsUndatedPostsLast(t *testing.T) {
 	sqlDB := testDB(t)
 	exec := execer(t, sqlDB)
 	exec(`INSERT INTO categories (id, name, slug, sort_order) VALUES (1, '라이프', 'life', 0)`)
@@ -80,18 +74,32 @@ func TestLifePutsUndatedPostsLast(t *testing.T) {
 	}
 }
 
-// **순서를 따로 정할 수 없다고 말한다.** 여기서 옮겨봐야 다음에 쓴 글이 그
-// 앞에 서므로, 되지도 않는 일을 되는 것처럼 보여주지 않는다.
-func TestSiblingOrderRefusesRecentFirstCategories(t *testing.T) {
-	sqlDB := testDB(t)
+func TestSiblingOrderOnlyIncludesMatchingDates(t *testing.T) {
+	sqlDB := seedFlat(t)
 	exec := execer(t, sqlDB)
-	exec(`INSERT INTO categories (id, name, slug, sort_order) VALUES (1, '라이프', 'life', 0)`)
-	exec(`INSERT INTO posts (id, slug, title, body, status, source, category_id, sort_order,
-	                         original_created_at, created_at, updated_at)
-	      VALUES (1, 'one', '글 하나', '본문', 'unlisted', 'notion', 1, 0,
-	              '2020-01-01', datetime('now'), datetime('now'))`)
-	if got := orderOf(t, sqlDB, "one"); got.Reason == "" {
-		t.Errorf("날짜순 분류인데 순서를 정할 수 있다고 한다: %v", siblingTitles(got))
+	exec(`UPDATE posts SET original_created_at = '2025-02-01' WHERE slug IN ('a-post', 'c-post')`)
+	exec(`UPDATE posts SET original_created_at = '2024-01-01' WHERE slug = 'b-post'`)
+
+	if got := orderOf(t, sqlDB, "c-post"); got.Reason != "" || !same(siblingTitles(got), []string{"가 글", "다 글"}) {
+		t.Errorf("작성 시각이 같은 두 글만 정렬할 수 있어야 한다: %+v", got)
+	}
+	if got := orderOf(t, sqlDB, "b-post"); got.Reason == "" || len(got.Items) != 0 {
+		t.Errorf("작성 시각이 다른 글과 순서를 바꿀 수 없어야 한다: %+v", got)
+	}
+}
+
+func TestNestedAndChildPostListsUseNewestFirst(t *testing.T) {
+	sqlDB := seedFlat(t)
+	exec := execer(t, sqlDB)
+	exec(`UPDATE posts SET parent_id = 1, original_created_at = '2025-01-01' WHERE slug = 'a-post'`)
+	exec(`UPDATE posts SET parent_id = 1, original_created_at = '2025-02-01' WHERE slug = 'c-post'`)
+	h := handlerFor(t, sqlDB)
+	for _, path := range []string{"/dev", "/p/b-post"} {
+		body := mainOf(t, get(t, h, path).Body.String())
+		old, recent := strings.Index(body, `href="/p/a-post"`), strings.Index(body, `href="/p/c-post"`)
+		if recent < 0 || old <= recent {
+			t.Errorf("%s: 최신 하위 글이 먼저 나와야 한다 (recent=%d old=%d)", path, recent, old)
+		}
 	}
 }
 
