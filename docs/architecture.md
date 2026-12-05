@@ -1323,6 +1323,7 @@ $$
 | `GET /api/admin/posts/{slug}` | 글 하나 + 본문 |
 | `POST /api/admin/preview` | 마크다운 → HTML (실시간 미리보기) |
 | `GET /api/admin/categories` | 메타 패널의 분류 선택지 (경로까지 만들어서) |
+| `PATCH /api/admin/categories/{id}` | 분류 표시 이름 수정 |
 | `POST /api/admin/posts` | 새 글. 201 + 저장된 글 |
 | `PUT /api/admin/posts/{slug}` | 고치기. `{slug}`는 **지금의** slug다 |
 | `POST /api/admin/images` | 이미지 저장. sha256으로 dedup |
@@ -1957,6 +1958,8 @@ DB 사본으로 로컬에서 확인하는 방법, 배포 활성화, AI/MCP·이�
 - `Editor`는 권한, `EditSlug`는 고칠 본문을 나타낸다. 본문 없는 갈래 카드 화면에는 편집 슬롯이 없다.
 - `새 글`은 분류 화면에서 `?category=`를 전달한다. 글 상세도 activeCat을 채우므로 그 값만으로
   분류 화면을 판정하지 않는다. 낼 도구가 없으면 껍데기도 내보내지 않는다.
+- 분류 이름은 Admin의 `데이터`와 로그인한 분류 화면에서 수정한다. 두 화면은 같은 입력창과
+  Admin API를 사용한다. 저장은 표시 이름만 바꾸므로 기존 URL과 글 연결이 유지된다.
 - 사이드바 GitHub·Pages·로그아웃·Admin·LinkedIn은 `.side-grid` 한 그리드다. form은 칸을 채우고
   로그인 전에는 로그인 링크가 두 칸을 차지한다. LinkedIn은 로그인 여부와 무관하게 맨 아래 두 칸을 차지한다. 번역 키는 아이콘 바깥이 아니라 글자 span에 단다.
 - 로그인 상태는 브랜드의 색 블록으로 표시한다. AdminOn은 Admin 기능 존재, Editor는 현재 로그인이다.

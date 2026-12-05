@@ -175,7 +175,7 @@ type pageData struct {
 	// 갈래 카드만 있는 분류처럼 고칠 본문이 없는 화면에 편집기용 CDN을 실을
 	// 이유가 없다.
 	CanEdit bool
-	Trail []Crumb
+	Trail   []Crumb
 	// BasePath는 현재 카테고리의 경로다. 하위 링크를 이 뒤에 붙인다.
 	BasePath   string
 	Categories []Category
@@ -230,6 +230,8 @@ type pageData struct {
 	// NewPostURL은 이 화면에서 글을 새로 쓰러 가는 길이다. 비어 있으면
 	// 그 길이 화면에 없다 — Editor와 newPostCat 둘 다 있을 때만 채워진다.
 	NewPostURL string
+	// RenameCategoryID는 로그인한 편집자가 보는 분류 화면에서만 채운다.
+	RenameCategoryID int64
 	// newPostCat은 **새 글에 미리 골라 넣을 분류**다. 분류 화면에서만 채운다.
 	//
 	// # 왜 분류 화면에만 두나
@@ -325,6 +327,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data.Editor = s.editorFor(r)
 	}
 	data.NewPostURL = newPostURL(data.Editor, data.newPostCat)
+	if data.Editor != "" {
+		data.RenameCategoryID = data.newPostCat
+	}
 	// 편집기가 실제로 열리는 화면에서만 그 도구를 싣는다. 읽는 사람에게는
 	// 예전과 한 바이트도 다르지 않다.
 	data.CanEdit = data.Editor != "" && data.EditSlug != ""

@@ -150,6 +150,51 @@ func TestLockedOutWithoutSession(t *testing.T) {
 	}
 }
 
+func TestRenameCategory(t *testing.T) {
+	h, s := authHandler(t, fakeGitHub(t, testLogin))
+	session := login(t, h)
+	if session == nil {
+		t.Fatal("세션을 만들지 못했다")
+	}
+	rename := func(path, origin, body string, cookie *http.Cookie, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPatch, "/api/admin/categories/"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("상태 코드 %d, 기대 %d: %s", rec.Code, want, rec.Body)
+		}
+	}
+	origin := "http://example.com"
+	body := `{"name":"  개발 노트  ","slug":"different","parentId":99}`
+	rename("1", origin, body, nil, http.StatusUnauthorized)
+	rename("1", "http://elsewhere.example", body, session, http.StatusForbidden)
+	rename("1", origin, `{"name":"  "}`, session, http.StatusBadRequest)
+	rename("1", origin, `{"name":"`+strings.Repeat("가", titleMaxLen+1)+`"}`, session, http.StatusBadRequest)
+	rename("99", origin, body, session, http.StatusNotFound)
+	rename("1", origin, body, session, http.StatusNoContent)
+	rename("1", origin, body, session, http.StatusNoContent)
+
+	var name, slug string
+	var hasParent bool
+	var posts int
+	err := s.store.db.QueryRow(`
+		SELECT name, slug, parent_id IS NOT NULL,
+		       (SELECT count(*) FROM posts WHERE category_id = categories.id)
+		FROM categories WHERE id = 1`).Scan(&name, &slug, &hasParent, &posts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "개발 노트" || slug != "dev" || hasParent || posts != 2 {
+		t.Fatalf("분류 값이 잘못됐다: name=%q slug=%q hasParent=%t posts=%d", name, slug, hasParent, posts)
+	}
+}
+
 func TestLoginPageIsOpen(t *testing.T) {
 	h, _ := authHandler(t, fakeGitHub(t, testLogin))
 	w := get(t, h, "/admin/login", nil)

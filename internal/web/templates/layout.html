@@ -83,6 +83,7 @@
 <script defer src="/static/math-live.js"></script>
 <script defer src="/static/inline-edit.js"></script>
 {{end}}
+{{if .RenameCategoryID}}<script defer src="/static/category-rename.js"></script>{{end}}
 {{if .Assets.Anim}}
 {{/* 이름 붙인 애니메이션. **본문에는 이름만 있고 JS는 여기 있다** —
      본문에 <script>를 담기 시작하면 그 글이 곧 XSS 벡터가 된다
@@ -272,7 +273,7 @@
 </ul>
 {{end}}
 
-{{/* pagetools는 **제목 옆에 서는 글 손질 버튼들**이다. 지금은 새 글 하나고,
+{{/* pagetools는 제목 옆에 서는 글과 분류 편집 버튼이다.
      `고치기`는 스크립트가 채우는 슬롯이라 화면마다 대상이 달라 따로 있다.
 
      **정의를 layout에 한 벌만 둔다.** posttree와 같은 이유다 — 페이지마다
@@ -290,8 +291,12 @@
 {{define "pagetools"}}
 {{/* 낼 것이 없으면 껍데기도 안 낸다 — 빈 <div>가 남으면 gap이 자리를
      차지해서 제목 옆에 이유 없는 공백이 생긴다. */}}
-{{if and .Editor (or .NewPostURL .EditSlug)}}
+{{if and .Editor (or .NewPostURL .EditSlug .RenameCategoryID)}}
 <div class="page-tools">
+  {{with .RenameCategoryID}}
+  <button id="category-rename" class="new-here" type="button" aria-haspopup="dialog"
+          data-category-id="{{.}}" data-category-name="{{$.Title}}" hidden>이름 수정</button>
+  {{end}}
   {{with .NewPostURL}}<a class="new-here" href="{{.}}">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75h-1.5V8.75H2.5v-1.5h4.75V2.5z"/></svg>
     <span data-i18n="newPost">새 글</span>
@@ -907,7 +912,33 @@
     border: 2px solid var(--ink);
   }
   .new-here svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
+  button.new-here { font-family: inherit; cursor: pointer; }
+  .new-here[hidden] { display: none; }
   .new-here:hover, .new-here:focus-visible { background: var(--rail); color: #121415; }
+
+  .category-rename-dialog {
+    box-sizing: border-box;
+    width: min(26rem, calc(100% - 2rem));
+    padding: 1rem;
+    color: var(--ink); background: var(--bg);
+    border: 2px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--hard-shadow);
+  }
+  .category-rename-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+  .category-rename-dialog h2 { margin: 0 0 1rem; font-size: 1.15rem; }
+  .category-rename-dialog label { display: block; margin-bottom: .35rem; }
+  .category-rename-dialog input {
+    box-sizing: border-box;
+    width: 100%; padding: .5rem .65rem;
+    color: inherit; background: var(--bg); border: 1px solid var(--ink);
+    font: inherit; font-size: max(1rem, 16px);
+  }
+  .category-rename-dialog p { margin: .6rem 0 0; overflow-wrap: anywhere; }
+  .category-rename-dialog p:empty { margin: 0; }
+  .category-rename-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+  .category-rename-actions button { min-height: 44px; }
+  .category-rename-actions button[type="submit"]:enabled { background: var(--rail); color: #121415; }
+  .category-rename-actions button:disabled { opacity: .6; cursor: default; }
 
   /* ── `편집` 커튼 ──────────────────────────────────────────────
      <details>라 **스크립트가 없어도 열린다**(목차와 같은 방식). 여기서

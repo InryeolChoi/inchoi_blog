@@ -48,6 +48,7 @@ type NamedCount struct {
 // 상위 분류가 전부를 삼켜서 쏠림이 안 보인다.
 type CategoryStat struct {
 	ID        int64  `json:"id"`
+	Name      string `json:"name"`
 	Path      string `json:"path"`
 	Posts     int    `json:"posts"`
 	Drafts    int    `json:"drafts"`
@@ -127,7 +128,7 @@ func (s *store) stats() (*Stats, error) {
 
 	// 분류별. 경로는 3단계까지라 재귀 없이 두 번 조인하면 된다.
 	rows, err := s.db.Query(`
-		SELECT c.id,
+		SELECT c.id, c.name,
 		       coalesce(g.name || ' > ', '') || coalesce(pa.name || ' > ', '') || c.name,
 		       count(p.id),
 		       coalesce(sum(p.status = 'draft'), 0),
@@ -145,7 +146,7 @@ func (s *store) stats() (*Stats, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var c CategoryStat
-		if err := rows.Scan(&c.ID, &c.Path, &c.Posts, &c.Drafts, &c.BodyBytes, &c.Children); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Path, &c.Posts, &c.Drafts, &c.BodyBytes, &c.Children); err != nil {
 			return nil, err
 		}
 		out.Cats = append(out.Cats, c)

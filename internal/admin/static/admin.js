@@ -1102,13 +1102,16 @@
     ]);
   }
 
-  function showStats() {
+  function showStats(renamedID) {
     var mine = drawTicket;
-    clear(root);
-    root.appendChild(el("p", { class: "ad-empty", text: "세는 중…" }));
+    if (!renamedID) {
+      clear(root);
+      root.appendChild(el("p", { class: "ad-empty", text: "세는 중…" }));
+    }
 
     api("GET", "/api/admin/stats").then(function (r) {
       if (stale(mine)) return;
+      var scrollTop = window.scrollY;
       clear(root);
       if (!r.ok) {
         root.appendChild(el("p", { class: "ad-error", text: r.data.error || "데이터를 못 가져왔다" }));
@@ -1187,11 +1190,23 @@
         });
       }
 
-      function deleteButton(c) {
-        return el("button", {
-          class: "ad-btn danger", text: "지우기",
-          onclick: function () { deleteCategory(c); },
-        });
+      function categoryActions(c) {
+        return el("div", { class: "ad-category-actions" }, [
+          el("button", {
+            class: "ad-btn", id: "ad-rename-category-" + c.id, type: "button", text: "이름 수정",
+            "aria-label": c.path + " 이름 수정", "aria-haspopup": "dialog",
+            onclick: function () {
+              window.blogRenameCategory(c.id, c.name, function () {
+                cats = null;
+                if (!stale(mine)) showStats(c.id);
+              });
+            },
+          }),
+          el("button", {
+            class: "ad-btn danger", type: "button", text: "지우기",
+            onclick: function () { deleteCategory(c); },
+          }),
+        ]);
       }
 
       // ── 글 없는 분류.
@@ -1200,11 +1215,11 @@
         root.appendChild(el("section", { class: "ad-panel" }, [
           el("h2", { text: "글 없는 분류" }),
           el("p", { class: "ad-note", text: "실수로 만들었거나 다 지워서 비어 있는 분류다." }),
-          el("ul", { class: "ad-rows" }, empties.map(function (c) {
+          el("ul", { class: "ad-rows ad-category-rows" }, empties.map(function (c) {
             return el("li", {}, [
               el("span", { class: "ad-row-name", title: c.path, text: c.path }),
               c.children ? el("span", { class: "ad-dim", text: "하위 분류 " + c.children + "개" }) : null,
-              deleteButton(c),
+              categoryActions(c),
             ]);
           })),
         ]));
@@ -1216,15 +1231,24 @@
       root.appendChild(el("section", { class: "ad-panel" }, [
         el("h2", { text: "분류별 글" }),
         el("p", { class: "ad-note", text: "직속 글만 센다 — 하위까지 더하면 상위 분류가 전부를 삼켜서 쏠림이 안 보인다." }),
-        el("ul", { class: "ad-rows" }, top.map(function (c) {
+        el("ul", { class: "ad-rows ad-category-rows" }, top.map(function (c) {
           return el("li", {}, [
             el("span", { class: "ad-row-name", title: c.path, text: c.path }),
             bar(c.posts, cmax),
             el("span", { class: "ad-row-num", text: num(c.posts) + (c.drafts ? " (draft " + c.drafts + ")" : "") }),
-            deleteButton(c),
+            categoryActions(c),
           ]);
         })),
       ]));
+      if (renamedID) {
+        window.scrollTo(0, scrollTop);
+        var button = document.getElementById("ad-rename-category-" + renamedID);
+        if (button) button.focus({ preventScroll: true });
+      }
+    }).catch(function () {
+      if (stale(mine)) return;
+      if (!renamedID) clear(root);
+      notify("데이터를 불러오지 못했습니다. 새로고침해 주세요.", "error");
     });
   }
 

@@ -467,23 +467,66 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "JSON을 읽지 못했다: "+err.Error())
 		return
 	}
-	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" {
-		writeErr(w, http.StatusBadRequest, "분류 이름이 비었다")
-		return
-	}
-	if len([]rune(req.Name)) > titleMaxLen {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("분류 이름이 너무 길다 (%d자까지)", titleMaxLen))
+	name, err := categoryName(req.Name)
+	if err != nil {
+		writeSaveErr(w, r, err)
 		return
 	}
 
-	cat, err := s.store.createCategory(req.Name, req.ParentID)
+	cat, err := s.store.createCategory(name, req.ParentID)
 	if err != nil {
 		writeSaveErr(w, r, err)
 		return
 	}
 	log.Printf("admin 분류 만들기: %q (id=%d)", cat.Name, cat.ID)
 	writeJSON(w, http.StatusCreated, cat)
+}
+
+func categoryName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", bad("분류 이름이 비었다")
+	}
+	if len([]rune(name)) > titleMaxLen {
+		return "", bad("분류 이름이 너무 길다 (%d자까지)", titleMaxLen)
+	}
+	return name, nil
+}
+
+func (s *Server) handleRenameCategory(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "분류 id가 아니다")
+		return
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<16))
+	if err != nil {
+		writeErr(w, http.StatusRequestEntityTooLarge, "본문이 너무 크다")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "JSON을 읽지 못했다: "+err.Error())
+		return
+	}
+	name, err := categoryName(req.Name)
+	if err != nil {
+		writeSaveErr(w, r, err)
+		return
+	}
+	if err := s.store.renameCategory(r.Context(), id, name); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusNotFound, "분류를 찾지 못했다")
+		} else {
+			writeSaveErr(w, r, err)
+		}
+		return
+	}
+	log.Printf("admin 분류 이름 수정: id=%d name=%q", id, name)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleDeleteCategory는 분류 하나를 지운다. force가 없는데 글·하위 분류가

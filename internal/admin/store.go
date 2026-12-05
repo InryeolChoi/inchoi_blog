@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"sort"
@@ -322,6 +323,12 @@ func (s *store) createCategory(name string, parentID *int64) (*CategoryRow, erro
 		}
 	}
 	return nil, fmt.Errorf("분류를 만들었는데 (id=%d) 다시 찾지 못했다", id)
+}
+
+// renameCategory는 기존 URL과 글의 분류 연결을 유지하고 표시 이름만 바꾼다.
+func (s *store) renameCategory(ctx context.Context, id int64, name string) error {
+	return s.db.QueryRowContext(ctx, `UPDATE categories SET name = ? WHERE id = ? RETURNING id`,
+		name, id).Scan(&id)
 }
 
 // deleteCategory는 분류 하나를 지운다.

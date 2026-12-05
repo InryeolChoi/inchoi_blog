@@ -153,14 +153,44 @@ func TestNewPostLinkAppearsOnCategoryPages(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
 	for _, path := range []string{"/dev", "/dev/language"} {
 		body := get(t, h, path).Body.String()
-		if !strings.Contains(body, `class="new-here"`) {
+		if !strings.Contains(body, `<a class="new-here"`) {
 			t.Errorf("%s: 새 글 링크가 없다", path)
 		}
 		// 한 화면에 한 벌이다. 사이드바·상단 바에도 두면 같은 버튼이 두 번 나온다.
-		if n := strings.Count(body, `class="new-here"`); n != 1 {
+		if n := strings.Count(body, `<a class="new-here"`); n != 1 {
 			t.Errorf("%s: 새 글 링크가 %d개다. 한 벌이어야 한다", path, n)
 		}
 	}
+}
+
+func TestCategoryRenameControlRequiresEditorAndCategory(t *testing.T) {
+	loggedIn := false
+	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string {
+		if loggedIn {
+			return "InryeolChoi"
+		}
+		return ""
+	}))
+
+	check := func(path string, want bool) string {
+		t.Helper()
+		body := get(t, h, path).Body.String()
+		for _, marker := range []string{`id="category-rename"`, `/static/category-rename.js`} {
+			if strings.Contains(body, marker) != want {
+				t.Errorf("%s: %s 표시 여부가 %t이어야 한다", path, marker, want)
+			}
+		}
+		return body
+	}
+	check("/dev/language", false)
+	loggedIn = true
+	body := check("/dev/language", true)
+	if !strings.Contains(body, `data-category-id="2" data-category-name="언어"`) {
+		t.Error("표지 글이 연결된 분류의 이름과 ID를 전달하지 않았다")
+	}
+	check("/dev", true)
+	check("/p/list-post", false)
+	check("/", false)
 }
 
 // **넘길 분류가 없는 화면에는 안 나온다.** 홈과 글 상세가 그렇다.
