@@ -88,4 +88,8 @@ echo "  posts=$(q 'select count(*) from posts')" \
      "웹에서쓴글=$(q "select count(*) from posts where notion_page_id is null")"
 echo "  지문 $LOCAL_FP (서버와 일치)"
 echo
+# 첨부 파일은 DB에 없다. DB만 받아두면 본문의 링크가 가리킬 것이 없다.
+./deploy/fetch-files.sh
+
+echo
 echo "backups/는 gitignore다. 오래된 것은 사람이 지운다."

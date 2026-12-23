@@ -47,6 +47,10 @@ type trackedWriter struct {
 	wrote bool
 }
 
+// Unwrap은 http.ResponseController가 진짜 연결의 마감을 바꿀 수 있게 한다.
+// 없으면 files.go의 마감 연장이 조용히 무시되어 큰 파일이 60초에 잘린다.
+func (w *trackedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *trackedWriter) WriteHeader(code int) {
 	w.wrote = true
 	w.ResponseWriter.WriteHeader(code)

@@ -1855,16 +1855,17 @@
     }
 
     var images = imageBox(insertMarkdown);
+    var files = fileBox(insertMarkdown);
     var bodyPane = el("section", { class: "ad-pane-doc" }, [
       el("div", { class: "ad-panehead" }, [
         el("h2", { text: "본문" }),
-        el("span", { class: "ad-spacer" }), images.node,
+        el("span", { class: "ad-spacer" }), images.node, files.node,
       ]), editorNote, doc, source,
     ]);
 
     import("/admin/static/editor/editor.js").then(function (module) {
       if (!doc.isConnected) return;
-      editor = module.mountEditor(doc, { markdown: getBody(), clickArea: bodyPane, onPickImage: images.pick });
+      editor = module.mountEditor(doc, { markdown: getBody(), clickArea: bodyPane, onPickImage: images.pick, onPickFile: files.pick });
       editorNote.remove();
     }).catch(function () {
       if (!doc.isConnected) return;
@@ -1876,6 +1877,7 @@
     editorCleanup = function () {
       events.abort();
       if (editor) editor.destroy();
+      files.cancel();
     };
 
     root.appendChild(el("div", { class: "ad-editbar" }, [
@@ -2226,6 +2228,80 @@
         input, note,
       ]),
       pick: function (callback) { afterPick = callback; input.click(); },
+    };
+  }
+
+  // ---------------------------------------------------------------- 첨부 파일
+  //
+  // 동영상·키노트·파워포인트. 이미지와 다른 점은 **크다**는 것이다. 얼마나
+  // 올라갔는지 보여야 해서 fetch 대신 XHR을 쓴다 — fetch는 업로드 진행을
+  // 알려주지 않는다. 형식 판정의 정본은 서버(internal/filestore)이고 여기서
+  // 먼저 보는 것은 수백 MB를 다 올린 뒤에 거절당하지 않게 하려는 것이다.
+  var fileTypes = [".key", ".pptx", ".ppt", ".mp4", ".m4v", ".mov", ".webm"];
+  var fileMaxBytes = 512 * 1024 * 1024;
+
+  function fileBox(insert) {
+    var input = el("input", { type: "file", accept: fileTypes.join(","), id: "ad-file", class: "ad-file" });
+    var note = el("span", { class: "ad-note" });
+    var button = el("button", { type: "button", class: "ad-btn", text: "동영상·발표 자료 올리기" });
+    var request = null;
+
+    function say(text, bad) {
+      note.className = bad ? "ad-note ad-error" : "ad-note";
+      note.textContent = text;
+    }
+
+    function done() {
+      request = null;
+      button.textContent = "동영상·발표 자료 올리기";
+    }
+
+    // 올리는 동안 같은 버튼은 취소다. 두 개를 한꺼번에 올리지 않는다.
+    function pick() {
+      if (request) { say("이미 올리는 중입니다. 끝난 뒤에 다시 고르세요.", true); return; }
+      input.click();
+    }
+
+    button.addEventListener("click", function () {
+      if (request) { request.abort(); return; }
+      pick();
+    });
+
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      input.value = "";
+      if (!file) return;
+      // 맥은 한글 파일 이름을 자모로 풀어서 준다. 합쳐두지 않으면 본문 검색에 안 걸린다.
+      var name = file.name.normalize("NFC");
+      var ext = name.slice(name.lastIndexOf(".")).toLowerCase();
+      if (fileTypes.indexOf(ext) < 0) { say("받지 않는 형식입니다. " + fileTypes.join(" ") + "만 됩니다.", true); return; }
+      if (file.size > fileMaxBytes) { say("파일이 너무 큽니다 (512MB까지).", true); return; }
+
+      var xhr = request = new XMLHttpRequest();
+      button.textContent = "올리기 취소";
+      say("올리는 중… 0% · " + name);
+      xhr.upload.addEventListener("progress", function (e) {
+        if (e.lengthComputable) say("올리는 중… " + Math.floor(e.loaded / e.total * 100) + "% · " + name);
+      });
+      xhr.addEventListener("load", function () {
+        done();
+        var data;
+        try { data = JSON.parse(xhr.responseText); } catch (e) { data = {}; }
+        if (xhr.status !== 200) { say(data.error || "올리지 못했습니다 (HTTP " + xhr.status + ").", true); return; }
+        insert(data.markdown);
+        say((data.existed ? "이미 있던 파일입니다 · " : "올렸습니다 · ") + (data.bytes / 1048576).toFixed(1) + "MB · 본문에 넣었습니다");
+      });
+      xhr.addEventListener("error", function () { done(); say("연결이 끊겨 파일을 올리지 못했습니다.", true); });
+      xhr.addEventListener("abort", function () { done(); say("올리기를 취소했습니다."); });
+      xhr.open("POST", "/api/admin/files?name=" + encodeURIComponent(name));
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.send(file);
+    });
+
+    return {
+      node: el("div", { class: "ad-imagebox" }, [button, input, note]),
+      pick: pick,
+      cancel: function () { if (request) request.abort(); },
     };
   }
 

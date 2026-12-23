@@ -1410,6 +1410,12 @@
                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .extcard-go { margin-left: auto; flex: none; color: var(--ink-dim); font-size: .85rem; }
   a.extcard:hover .extcard-go { color: var(--accent); }
+
+  /* 올린 동영상(internal/markdown/attachment.go). 세로로 찍은 것이 화면을
+     통째로 차지하지 않게 높이를 묶는다. */
+  .filevideo { margin: 1.1rem 0; }
+  .filevideo video { display: block; width: 100%; max-height: 75vh; background: #000; border: 2px solid var(--ink); }
+  .filevideo figcaption { margin-top: .35rem; font-size: .8rem; color: var(--ink-dim); overflow-wrap: anywhere; }
   /* 카테고리 화면에서 본문 아래에 두는 바깥 링크(internal/web/links.go).
      본문 안의 카드와 같은 모양이라 여백만 정해준다. */
   .pagelinks { margin: 1.4rem 0 .4rem; }
