@@ -80,12 +80,27 @@ function readForm(command, value, description) {
   return schema.text(description || href, [schema.marks.link.create({ href })]);
 }
 
-export function insertionPlugin(host, onPickImage) {
+// 첨부 링크는 문단을 통째로 차지해야 재생기나 카드로 그려진다. 그래서 새 문단에
+// 넣고, 이어 쓰는 글자가 같은 문단에 붙지 않게 커서를 그 아래 빈 문단에 둔다.
+export function insertOwnParagraph(view, block) {
+  const tr = closeHistory(view.state.tr);
+  const { $to } = tr.selection;
+  const empty = $to.depth === 1 && $to.parent.type === nodes.paragraph && !$to.parent.content.size;
+  const from = empty ? $to.before(1) : $to.depth ? $to.after(1) : $to.pos;
+  tr.replaceWith(from, empty ? $to.after(1) : from, [block, nodes.paragraph.create()]);
+  tr.setSelection(TextSelection.create(tr.doc, from + block.nodeSize + 1));
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
+export function insertionPlugin(host, onPickImage, onPickFile) {
   const menu = host.querySelector('#insert-menu');
   const dialog = host.querySelector('#insert-dialog');
-  const items = onPickImage
-    ? [{ id: 'upload', label: '이미지 올리기', keys: 'image photo picture 사진 파일', pick: true }, ...commands]
-    : commands;
+  const items = [
+    ...(onPickImage ? [{ id: 'upload', label: '이미지 올리기', keys: 'image photo picture 사진 파일', pick: true }] : []),
+    ...(onPickFile ? [{ id: 'upload_file', label: '동영상·발표 자료 올리기', keys: 'file video keynote powerpoint ppt pptx key mov mp4 파일 첨부 키노트 파워포인트 비디오' }] : []),
+    ...commands,
+  ];
   const form = dialog.querySelector('form');
   const fields = Array.from(form.querySelectorAll('label'));
   const error = dialog.querySelector('#insert-error');
@@ -185,7 +200,13 @@ export function insertionPlugin(host, onPickImage) {
     if (!current || !command) return;
     const range = current;
     dismissed = range.key;
-    if (command.pick) {
+    if (command.id === 'upload_file') {
+      // 올리는 데 몇 분이 걸릴 수 있어 자리를 기억하지 않는다. `/검색어`만 지우고
+      // 다 올라간 순간의 커서 자리에 넣는다(admin.js의 insertMarkdown).
+      hide();
+      editorView.dispatch(editorView.state.tr.delete(range.from, range.to));
+      onPickFile();
+    } else if (command.pick) {
       const doc = editorView.state.doc;
       hide();
       onPickImage(markdown => {

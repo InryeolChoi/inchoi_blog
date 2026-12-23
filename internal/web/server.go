@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inryeol/blog/internal/filestore"
 	"github.com/inryeol/blog/internal/markdown"
 )
 
@@ -41,6 +42,8 @@ type Server struct {
 	// editorFor는 "지금 누가 들어와 있나"를 묻는다. nil이면 **글 화면에서
 	// 고치는 길이 아예 없다** — 버튼도 스크립트도 나가지 않는다.
 	editorFor func(*http.Request) string
+	// files는 첨부 파일이 놓인 곳이다(files.go). nil이면 /files/가 전부 404다.
+	files *filestore.Store
 }
 
 // viewFor는 이 요청이 무엇까지 볼 수 있는지를 고른다.
@@ -72,6 +75,7 @@ var pageTemplates = []string{"home.html", "index.html", "category.html", "post.h
 type options struct {
 	showDrafts bool
 	editorFor  func(*http.Request) string
+	files      *filestore.Store
 }
 
 // Option은 서버를 만들 때 주는 선택지다.
@@ -120,6 +124,7 @@ func New(db *sql.DB, opts ...Option) (*Server, error) {
 		md:        markdown.New(),
 		pages:     pages,
 		editorFor: o.editorFor,
+		files:     o.files,
 	}, nil
 }
 
@@ -135,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.HandleFunc("GET /p/{slug}", s.handlePost)
 	mux.HandleFunc("GET /img/{sha256}", s.handleImage)
+	mux.HandleFunc("GET /files/{name}", s.handleFile)
 	mux.HandleFunc("GET /static/{file}", s.handleStatic)
 	// 검색엔진에 주는 두 파일(sitemap.go). 리터럴 패턴이라 아래 `/{l1}`보다
 	// 먼저 고른다 — ServeMux가 더 구체적인 쪽을 이기게 한다.

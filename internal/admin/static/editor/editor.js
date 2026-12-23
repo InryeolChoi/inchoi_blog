@@ -7,7 +7,7 @@ import { inputRules, textblockTypeInputRule, wrappingInputRule, undoInputRule } 
 import { addRowAfter, goToNextCell, tableEditing } from 'prosemirror-tables';
 import MarkdownIt from 'markdown-it';
 import { inlineRules, parseBlock, schema, serializeBlock } from './document-content.js';
-import { insertionPlugin, videoView } from './document-insert.js';
+import { insertionPlugin, insertOwnParagraph, videoView } from './document-insert.js';
 
 const { paragraph, heading, code_block, blockquote, bullet_list, ordered_list, source_block } = schema.nodes;
 const tokenizer = MarkdownIt({ html: true });
@@ -200,7 +200,7 @@ const rules = inputRules({ rules: [
   wrappingInputRule(/^[-*+] $/, bullet_list),
   wrappingInputRule(/^(\d+)\. $/, ordered_list, match => ({ order: Number(match[1]) })),
 ] });
-export function mountEditor(host, { markdown = '', onPickImage, clickArea, descriptionId } = {}) {
+export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clickArea, descriptionId } = {}) {
   host.classList.add('rich-editor');
   host.innerHTML = `
   <div class="workspace">
@@ -232,7 +232,7 @@ export function mountEditor(host, { markdown = '', onPickImage, clickArea, descr
 `;
   let originalDocument = readMarkdown(markdown);
   const events = new AbortController();
-  const plugins = [rules, history(), insertionPlugin(host, onPickImage), blockKeys, keymap(baseKeymap), blockDecorations, tableEditing()];
+  const plugins = [rules, history(), insertionPlugin(host, onPickImage, onPickFile), blockKeys, keymap(baseKeymap), blockDecorations, tableEditing()];
   const editor = host.querySelector('#editor');
   const workspace = editor.parentElement;
   const tools = host.querySelector('#block-tools');
@@ -343,6 +343,11 @@ export function mountEditor(host, { markdown = '', onPickImage, clickArea, descr
     insertMarkdown(markdown) {
       const block = parseBlock(markdown);
       if (!block) return;
+      const link = block.firstChild?.marks.find(mark => mark.type === schema.marks.link);
+      if (block.type === paragraph && link?.attrs.href.startsWith('/files/')) {
+        insertOwnParagraph(view, block);
+        return;
+      }
       const node = block.type === paragraph && block.childCount === 1 && block.firstChild.isInline
         ? block.firstChild : block;
       view.dispatch(closeHistory(view.state.tr).replaceSelectionWith(node, false).scrollIntoView());

@@ -396,6 +396,7 @@ status의 뜻은 다음과 같다. 현재 건수는 대상 DB에서 확인한다
 | `GET /{l1}` `GET /{l1}/{l2}` `GET /{l1}/{l2}/{l3}` | 하위 분류 + 직속 글 |
 | `GET /p/{slug}` | 글 상세 (마크다운 렌더링) |
 | `GET /img/{sha256}` | 이미지 BLOB, Content-Type은 `images.mime` |
+| `GET /files/{sha256}.{확장자}` | 첨부 파일. 동영상은 재생, 발표 자료는 내려받기 (Range 지원) |
 | `GET /static/{file}` | 바이너리에 박힌 JS |
 | `GET /` | 어디에도 안 걸린 경로 → 404 화면 |
 
@@ -1205,6 +1206,7 @@ $$
 | `POST /api/admin/posts` | 새 글. 201 + 저장된 글 |
 | `PUT /api/admin/posts/{slug}` | 고치기. `{slug}`는 **지금의** slug다 |
 | `POST /api/admin/images` | 이미지 저장. sha256으로 dedup |
+| `POST /api/admin/files?name=` | 동영상·발표 자료 저장. 본문이 곧 파일이다 |
 | `GET /api/admin/posts/{slug}/refs` | 지우면 무엇을 잃는지 |
 | `DELETE /api/admin/posts/{slug}` | 글 지우기. rev와 확인이 필요하다 |
 | `GET /api/admin/posts/{slug}/siblings` | 공개 화면의 형제 순서 |
@@ -1422,6 +1424,24 @@ GitHub 글도 notion ID가 NULL이므로 native 판정에는 source를 사용한
   `ReadTimeout`은 15초인데 8MB 업로드에는 초당 546KB가 필요하다. 서버 값을
   늘리면 **공개 GET의 방어까지** 헐거워지므로 이 요청 하나만 2분으로 늘린다.
   헤더 단계(`ReadHeaderTimeout` 5초)는 그대로라 느린 연결 공격은 거기서 막힌다.
+
+#### 첨부 파일: 동영상·키노트·파워포인트는 DB 밖에 둔다 (`internal/filestore`)
+
+key·pptx·ppt·mp4·m4v·mov·webm을 512MB까지 받는다. DB 옆의 `files/`(`-files`로 바꾼다)에
+`{sha256}.{확장자}`로 저장하고 `/files/`로 내보낸다.
+
+- **BLOB으로 넣지 않는다.** 서비스 메모리가 512MB이고 매일 뜨는 DB 백업이 7벌이라,
+  수백 MB를 통째로 읽고 쓰면 둘 다 감당하지 못한다. 업로드와 응답 모두 흘려 처리한다.
+- **표를 만들지 않았다.** 형식은 확장자에, 내용은 해시에, 사람이 지은 이름은 본문 링크에 있다.
+  DB를 갈아끼워도 어긋날 것이 없고 업로드 가드도 볼 것이 없다.
+- 확장자와 파일 앞부분이 맞아야 받는다. 브라우저가 문서로 여는 형식은 넣지 않는다.
+- 디스크 여유가 2GB 아래로 내려갈 업로드는 거절한다. DB와 백업이 같은 디스크를 쓴다.
+- 본문에는 `[이름](/files/…)` 한 줄이 들어간다. **제 문단을 통째로 차지할 때만**
+  재생기나 내려받기 카드가 된다(`internal/markdown/attachment.go`). 편집기는 그래서 새 문단에 넣는다.
+- 읽기·쓰기 마감은 전체 시간이 아니라 **멈춘 시간 1분**으로 잰다. 응답 쪽은
+  `trackedWriter.Unwrap`이 있어야 동작한다.
+- 브라우저가 코덱을 모르면(아이폰의 HEVC 등) 재생되지 않는다. 서버에서 변환하지 않으며
+  재생기 아래의 이름 링크로 내려받을 수 있다.
 
 #### 쓰기에는 관문이 하나 더 있다 (`csrf.go`)
 

@@ -198,6 +198,9 @@ gcloud compute ssh playground --zone=us-west1-a --project=statcode \
 - 지우는 것은 **새 백업이 성공한 뒤에만** 한다.
 - `sqlite3`을 여기서 깐다. 백업에도 쓰고 진단에도 쓴다.
 
+**첨부 파일(`/var/lib/blog/files`)은 이 백업에 없다.** `deploy/fetch-db.sh`를 돌릴 때
+맥의 `backups/files/`로 새 것만 내려받는다.
+
 **7벌은 인스턴스 안에만 있다.** 디스크가 통째로 날아가면 같이 날아간다.
 **기계 밖으로 꺼내는 것은 `deploy/fetch-db.sh`다** (아래 §2). 자동으로
 버킷에 올리는 길도 있지만(GCS + 서비스 계정), 지금은 사람이 내려받는 것으로

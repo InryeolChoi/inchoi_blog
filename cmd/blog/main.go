@@ -12,12 +12,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/inryeol/blog"
 	"github.com/inryeol/blog/internal/admin"
 	"github.com/inryeol/blog/internal/db"
+	"github.com/inryeol/blog/internal/filestore"
 	"github.com/inryeol/blog/internal/throttle"
 	"github.com/inryeol/blog/internal/web"
 )
@@ -37,7 +39,12 @@ func main() {
 	// 로컬에서 화면을 못 보고, 조용한 기본값으로 두면 언젠가 배포에 딸려간다.
 	// 그래서 길게 적게 만들고, 아래에서 loopback이 아니면 아예 안 뜨게 한다.
 	noAuth := flag.Bool("admin-no-auth", false, "admin을 인증 없이 연다 (loopback 전용)")
+	filesDir := flag.String("files", "", "첨부 파일 디렉터리 (비우면 DB 옆의 files/)")
 	flag.Parse()
+	if *filesDir == "" {
+		*filesDir = filepath.Join(filepath.Dir(*dbPath), "files")
+	}
+	files := filestore.New(*filesDir)
 
 	sqlDB, err := db.Open(*dbPath)
 	if err != nil {
@@ -53,7 +60,7 @@ func main() {
 		log.Printf("마이그레이션 적용: %s", name)
 	}
 
-	var opts []web.Option
+	opts := []web.Option{web.WithFiles(files)}
 	if *drafts {
 		opts = append(opts, web.WithDrafts())
 	}
@@ -69,7 +76,7 @@ func main() {
 		if auth, err = adminAuth(*addr, *noAuth); err != nil {
 			log.Fatalf("admin: %v", err)
 		}
-		if adm, err = admin.New(sqlDB, auth, openRouterConfig()); err != nil {
+		if adm, err = admin.New(sqlDB, auth, openRouterConfig(), admin.WithFiles(files)); err != nil {
 			log.Fatal(err)
 		}
 		opts = append(opts, web.WithEditor(adm.LoginFor))

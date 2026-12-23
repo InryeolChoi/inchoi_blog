@@ -42,6 +42,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/inryeol/blog/internal/filestore"
 	"github.com/inryeol/blog/internal/markdown"
 	"github.com/inryeol/blog/internal/web"
 )
@@ -65,6 +66,8 @@ type Server struct {
 	// openRouter는 글감함의 "초안 생성"이 쓰는 설정이다(notes.go, openrouter.go).
 	// APIKey가 비어 있으면 그 버튼만 실패하고 나머지 admin은 그대로 동작한다.
 	openRouter OpenRouterConfig
+	// files는 동영상·발표 자료를 두는 곳이다(upload_file.go). 이미지는 DB에 있다.
+	files *filestore.Store
 }
 
 // New는 admin 서버를 만든다.
@@ -75,7 +78,7 @@ type Server struct {
 //
 // **openRouter는 비어 있어도 된다.** 글감함 자체는 그래도 쓸 수 있고,
 // "초안 생성" 버튼만 503으로 실패한다(notes.go).
-func New(db *sql.DB, auth *AuthConfig, openRouter OpenRouterConfig) (*Server, error) {
+func New(db *sql.DB, auth *AuthConfig, openRouter OpenRouterConfig, opts ...Option) (*Server, error) {
 	shell, err := template.ParseFS(templateFS, "templates/admin.html")
 	if err != nil {
 		return nil, fmt.Errorf("admin 템플릿 파싱: %w", err)
@@ -102,6 +105,9 @@ func New(db *sql.DB, auth *AuthConfig, openRouter OpenRouterConfig) (*Server, er
 		if s.auth, err = newAuthenticator(*auth, css); err != nil {
 			return nil, fmt.Errorf("admin 인증 설정: %w", err)
 		}
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	return s, nil
 }
@@ -144,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/posts", s.handleSave)
 	mux.HandleFunc("PUT /api/admin/posts/{slug}", s.handleSave)
 	mux.HandleFunc("POST /api/admin/images", s.handleUpload)
+	mux.HandleFunc("POST /api/admin/files", s.handleUploadFile)
 	// 지우기 전에 무엇이 걸리는지 먼저 묻는 자리다. 무엇을 잃는지 모른 채
 	// 확인 창의 "예"를 누르게 하지 않는다.
 	// 이 글이 화면에서 어느 목록에 서는지. `형제 순서` 패널이 쓴다(siblings.go).
