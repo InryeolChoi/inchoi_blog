@@ -1,0 +1,23 @@
+name: PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 테스트
+        run: go test ./...
+      - name: 정적 검사
+        run: go vet ./...
+      - name: 빌드
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/blog" ./cmd/blog
