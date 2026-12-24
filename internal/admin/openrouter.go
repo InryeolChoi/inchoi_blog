@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // defaultDraftPrompt는 글감을 초안으로 정리할 때 쓰는 지시문의 **기본값**이다.
@@ -96,13 +97,46 @@ type openRouterRequest struct {
 	Stream   bool                `json:"stream,omitempty"`
 }
 
+// JSON 응답과 SSE 조각에 같은 종료 규칙을 적용한다.
 type openRouterResponse struct {
 	Choices []struct {
-		Message openRouterMessage `json:"message"`
+		Message      openRouterMessage  `json:"message"`
+		Delta        *openRouterMessage `json:"delta"`
+		FinishReason string             `json:"finish_reason"`
+		Error        *struct{}          `json:"error"`
 	} `json:"choices"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	Error *struct{} `json:"error"`
+}
+
+const maxRouterJSON = 4 << 20
+
+// 제목과 구분 줄도 포함해, 본문 저장 한도에 제목 공간을 더한다.
+const maxRouterText = saveMaxBytes + titleMaxLen*utf8.UTFMax + len("# \n\n")
+
+var errRouterIncomplete = errors.New("OpenRouter가 생성을 끝내지 못했다")
+var errRouterInvalid = errors.New("OpenRouter 응답 형식이 올바르지 않다")
+var errRouterTooLarge = errors.New("OpenRouter 응답이 너무 크다")
+
+func decodeCompletion(data []byte) (*openRouterResponse, error) {
+	var out openRouterResponse
+	if !utf8.Valid(data) || json.Unmarshal(data, &out) != nil {
+		return nil, errRouterInvalid
+	}
+	// 외부 오류 메시지는 로그나 화면으로 전달하지 않는다.
+	if out.Error != nil {
+		return nil, errRouterIncomplete
+	}
+	if out.Choices == nil || len(out.Choices) > 1 {
+		return nil, errRouterInvalid
+	}
+	if len(out.Choices) == 1 {
+		choice := out.Choices[0]
+		// 중간 조각이나 종료 사유를 생략한 응답은 허용한다.
+		if choice.Error != nil || (choice.FinishReason != "" && choice.FinishReason != "stop") {
+			return nil, errRouterIncomplete
+		}
+	}
+	return &out, nil
 }
 
 // 글 한 편을 생성하는 동안 모델이 토큰을 내보내는 시간이 길 수 있다.
@@ -121,6 +155,9 @@ func generateDraftBody(ctx context.Context, cfg OpenRouterConfig, model, prompt,
 		return "", "", err
 	}
 	title, body = splitDraftTitle(result)
+	if strings.TrimSpace(body) == "" {
+		return "", "", errRouterIncomplete
+	}
 	return title, body, nil
 }
 
@@ -202,7 +239,7 @@ func completeOpenRouter(ctx context.Context, cfg OpenRouterConfig, model, prompt
 
 // readOpenRouterJSON은 한 번에 오는 응답을 읽는다.
 func readOpenRouterJSON(ctx context.Context, resp *http.Response) (string, error) {
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRouterJSON+1))
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("%w: %v", errOpenRouterTimeout, err)
@@ -210,31 +247,24 @@ func readOpenRouterJSON(ctx context.Context, resp *http.Response) (string, error
 		return "", fmt.Errorf("OpenRouter 응답을 읽지 못했다: %w", err)
 	}
 
-	var out openRouterResponse
-	if err := json.Unmarshal(data, &out); err != nil {
-		return "", fmt.Errorf("OpenRouter 응답을 파싱하지 못했다 (HTTP %d)", resp.StatusCode)
-	}
-	if out.Error != nil {
-		return "", fmt.Errorf("OpenRouter 오류: %s", out.Error.Message)
+	if len(data) > maxRouterJSON {
+		return "", errRouterTooLarge
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("OpenRouter가 HTTP %d를 돌려줬다", resp.StatusCode)
 	}
-	if len(out.Choices) == 0 {
-		return "", nil
+	out, err := decodeCompletion(data)
+	if err != nil {
+		return "", err
 	}
-	return out.Choices[0].Message.Content, nil
-}
-
-type openRouterChunk struct {
-	Choices []struct {
-		Delta struct {
-			Content string `json:"content"`
-		} `json:"delta"`
-	} `json:"choices"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	if len(out.Choices) == 0 {
+		return "", errRouterIncomplete
+	}
+	content := out.Choices[0].Message.Content
+	if len(content) > maxRouterText {
+		return "", errRouterTooLarge
+	}
+	return content, nil
 }
 
 // progressInterval보다 자주 onProgress를 부르지 않는다. 조각마다 부르면
@@ -251,32 +281,46 @@ func readOpenRouterStream(ctx context.Context, body io.Reader, started time.Time
 	lastReport := time.Time{}
 
 	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	sc.Buffer(make([]byte, 64<<10), maxRouterJSON)
+	stopped := false
 	for sc.Scan() {
 		line := sc.Text()
-		if !strings.HasPrefix(line, "data:") {
+		if line == "" || strings.HasPrefix(line, ":") {
 			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			return "", first, errRouterInvalid
 		}
 		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if payload == "[DONE]" {
-			break
+			onProgress(chars)
+			return sb.String(), first, nil
 		}
-		var chunk openRouterChunk
-		if json.Unmarshal([]byte(payload), &chunk) != nil {
+		chunk, err := decodeCompletion([]byte(payload))
+		if err != nil {
+			return "", first, err
+		}
+		// 사용량만 알리는 마지막 조각은 choices가 빈 배열이다.
+		if len(chunk.Choices) == 0 {
 			continue
 		}
-		if chunk.Error != nil {
-			return sb.String(), first, fmt.Errorf("OpenRouter 오류: %s", chunk.Error.Message)
+		choice := chunk.Choices[0]
+		if stopped || (choice.Delta == nil && choice.FinishReason == "") {
+			return "", first, errRouterInvalid
 		}
-		if len(chunk.Choices) == 0 || chunk.Choices[0].Delta.Content == "" {
+		stopped = choice.FinishReason == "stop"
+		if choice.Delta == nil || choice.Delta.Content == "" {
 			continue
 		}
-		piece := chunk.Choices[0].Delta.Content
+		piece := choice.Delta.Content
+		if len(piece) > maxRouterText-sb.Len() {
+			return "", first, errRouterTooLarge
+		}
 		if first == 0 {
 			first = time.Since(started)
 		}
 		sb.WriteString(piece)
-		chars += len([]rune(piece))
+		chars += utf8.RuneCountInString(piece)
 		if time.Since(lastReport) >= progressInterval {
 			lastReport = time.Now()
 			onProgress(chars)
@@ -284,12 +328,12 @@ func readOpenRouterStream(ctx context.Context, body io.Reader, started time.Time
 	}
 	if err := sc.Err(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return sb.String(), first, fmt.Errorf("%w: %v", errOpenRouterTimeout, err)
+			return "", first, fmt.Errorf("%w: %v", errOpenRouterTimeout, err)
 		}
-		return sb.String(), first, fmt.Errorf("OpenRouter 응답을 읽지 못했다: %w", err)
+		return "", first, fmt.Errorf("OpenRouter 응답을 읽지 못했다: %w", err)
 	}
-	onProgress(chars)
-	return sb.String(), first, nil
+	// HTTP 연결 종료만으로는 생성 완료를 확인할 수 없다.
+	return "", first, errRouterIncomplete
 }
 
 // splitDraftTitle은 모델이 낸 첫 줄("# 제목")을 title로, 나머지를 body로 가른다.
