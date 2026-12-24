@@ -1840,12 +1840,12 @@
     setBody(post.body || "");
 
     function getBody() {
-      if (editor) return editor.getMarkdown();
+      if (editor && source.hidden) return editor.getMarkdown();
       return source.value === sourceInitialValue ? sourceMarkdown : source.value;
     }
 
     function setBody(markdown) {
-      if (editor) {
+      if (editor && source.hidden) {
         editor.setMarkdown(markdown);
       } else {
         sourceMarkdown = markdown;
@@ -1856,7 +1856,7 @@
 
     function insertMarkdown(markdown) {
       if (!doc.isConnected) return;
-      if (editor) {
+      if (editor && source.hidden) {
         editor.insertMarkdown(markdown);
       } else {
         var start = source.hidden ? source.value.length : source.selectionStart;
@@ -1866,19 +1866,84 @@
       }
     }
 
+    function showSource(markdown) {
+      doc.hidden = true;
+      source.hidden = false;
+      setBody(markdown);
+      mode.textContent = "블록 편집";
+      source.focus();
+    }
+
+    var mode = el("button", { class: "ad-btn", type: "button", text: "원문 편집", hidden: "",
+      onclick: function () {
+        if (source.hidden) return showSource(getBody());
+        var markdown = getBody();
+        try {
+          // 보기만 바꿀 때에는 기존 블록의 실행 취소 기록도 유지한다.
+          if (markdown !== editor.getMarkdown()) editor.setMarkdown(markdown);
+        } catch (_) {
+          editorNote.textContent = "블록으로 변환하지 못했습니다. 원문을 확인하세요.";
+          return;
+        }
+        source.hidden = true;
+        doc.hidden = false;
+        mode.textContent = "원문 편집";
+        editorNote.textContent = "";
+        editor.focus();
+      },
+    });
+    var picker = el("input", { type: "file", accept: ".md,.markdown,text/markdown", hidden: "" });
+    picker.addEventListener("change", async function () {
+      var file = picker.files[0];
+      picker.value = "";
+      if (!file) return;
+      if (file.size > 1048576) {
+        editorNote.textContent = "1MB 이하의 마크다운 파일을 선택하세요.";
+        return;
+      }
+      var markdown;
+      try {
+        markdown = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+        if (markdown.includes("\0")) throw new Error();
+      } catch (_) {
+        editorNote.textContent = "UTF-8 마크다운 파일을 선택하세요.";
+        return;
+      }
+      if (!doc.isConnected || saving) return;
+      if (new Blob([JSON.stringify(savePayload(markdown))]).size > 1048576) {
+        editorNote.textContent = "글 정보와 본문을 합친 저장 요청이 1MB를 넘습니다. 파일을 줄여 주세요.";
+        return;
+      }
+      var question = markdown.trim() ? "현재 본문을 파일 내용으로 바꿀까요?" : "빈 파일입니다. 현재 본문을 비울까요?";
+      if (!window.confirm(question + " 신뢰할 수 있는 파일만 가져오세요. HTML이 포함될 수 있습니다. 저장 전까지 서버에 반영되지 않습니다.")) return;
+      showSource(markdown);
+      editorNote.textContent = "파일을 불러왔습니다. 원문을 검토한 뒤 저장하세요.";
+    });
+
+    function exportMarkdown() {
+      var url = URL.createObjectURL(new Blob([getBody()], { type: "text/markdown;charset=utf-8" }));
+      var link = el("a", { href: url, download: (post.slug || "draft") + ".md" });
+      link.click();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    }
+
     var images = imageBox(insertMarkdown);
     var files = fileBox(insertMarkdown);
     var bodyPane = el("section", { class: "ad-pane-doc" }, [
       el("div", { class: "ad-panehead" }, [
         el("h2", { text: "본문" }),
-        el("span", { class: "ad-spacer" }), images.node, files.node,
+        el("span", { class: "ad-spacer" }), mode, picker,
+        el("button", { type: "button", class: "ad-btn", text: "가져오기", onclick: function () { picker.click(); } }),
+        el("button", { type: "button", class: "ad-btn", text: "내보내기", onclick: exportMarkdown }),
+        images.node, files.node,
       ]), editorNote, doc, source,
     ]);
 
     import("/admin/static/editor/editor.js").then(function (module) {
       if (!doc.isConnected) return;
       editor = module.mountEditor(doc, { markdown: getBody(), clickArea: bodyPane, onPickImage: images.pick, onPickFile: files.pick });
-      editorNote.remove();
+      mode.hidden = false;
+      if (source.hidden) editorNote.textContent = "";
     }).catch(function () {
       if (!doc.isConnected) return;
       editorNote.textContent = "편집기를 불러오지 못했습니다. 마크다운 원문을 편집할 수 있습니다.";
@@ -2079,12 +2144,11 @@
       cancel.focus();
     }
 
-    function save() {
-      if (saving) return;
-      var payload = {
+    function savePayload(markdown) {
+      return {
         slug: slugInput.value.trim(),
         title: titleInput.value.trim(),
-        body: getBody(),
+        body: markdown,
         status: statusSelect.value,
         visibility: visSelect.value,
         // **rev를 반드시 같이 보낸다.** 이걸 빼면 서버가 거절한다 — 두 탭에서
@@ -2097,6 +2161,11 @@
         siblingOrder: order || [],
         originalCreatedAt: dateInput.value === originalDate ? (post.createdAt || "") : dateInput.value,
       };
+    }
+
+    function save() {
+      if (saving) return;
+      var payload = savePayload(getBody());
       saving = true;
       bodyPane.inert = true;
       status.className = "ad-status";
