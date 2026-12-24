@@ -4,8 +4,8 @@
 #   ./deploy/fetch-files.sh
 #
 # 동영상·발표 자료는 DB가 아니라 서버의 /var/lib/blog/files에 있다
-# (internal/filestore). 매일 뜨는 DB 백업에 안 들어가므로 **여기서 받은 것이
-# 유일한 사본이다.** deploy/fetch-db.sh가 끝에 이 스크립트를 부른다.
+# (internal/filestore). 백업은 버킷에 매일 따로 된다(deploy/backup-offsite.sh).
+# 여기는 로컬에서 볼 사본을 받는 곳이고, deploy/fetch-db.sh가 끝에 부른다.
 #
 # 파일 이름이 곧 내용의 sha256이다. 그래서 이미 있는 이름은 다시 받지 않고,
 # 받은 것이 온전한지도 이름과 견줘서 안다. 서버에서 사라진 것을 지우지 않는다.

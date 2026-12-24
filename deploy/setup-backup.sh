@@ -3,6 +3,7 @@
 #
 #   gcloud compute scp deploy/setup-backup.sh deploy/backup-db.sh \
 #     deploy/blog-backup.service deploy/blog-backup.timer \
+#     deploy/backup-offsite.sh deploy/blog-offsite.service \
 #     playground:/tmp/ --zone=us-west1-a --project=statcode --tunnel-through-iap
 #   gcloud compute ssh playground --zone=us-west1-a --project=statcode \
 #     --tunnel-through-iap --command='sudo bash /tmp/setup-backup.sh'
@@ -26,6 +27,8 @@ need() {
 need backup-db.sh
 need blog-backup.service
 need blog-backup.timer
+need backup-offsite.sh
+need blog-offsite.service
 
 # ---------------------------------------------------------------- 1. sqlite3
 
@@ -52,7 +55,10 @@ install -d -o blog -g blog -m 0700 /var/backups/blog
 install -o root -g root -m 0755 /tmp/backup-db.sh /opt/blog/backup-db.sh
 install -o root -g root -m 0644 /tmp/blog-backup.service /etc/systemd/system/blog-backup.service
 install -o root -g root -m 0644 /tmp/blog-backup.timer   /etc/systemd/system/blog-backup.timer
-rm -f /tmp/backup-db.sh /tmp/blog-backup.service /tmp/blog-backup.timer
+install -o root -g root -m 0755 /tmp/backup-offsite.sh /opt/blog/backup-offsite.sh
+install -o root -g root -m 0644 /tmp/blog-offsite.service /etc/systemd/system/blog-offsite.service
+rm -f /tmp/backup-db.sh /tmp/blog-backup.service /tmp/blog-backup.timer \
+  /tmp/backup-offsite.sh /tmp/blog-offsite.service
 
 systemctl daemon-reload
 
@@ -70,8 +76,16 @@ systemctl show -p Result --value blog-backup.service | grep -qx success || {
   exit 1
 }
 
+# OnSuccess가 이미 불렀을 수 있다. 도는 중이면 끝날 때까지 기다릴 뿐이다.
+systemctl start blog-offsite || {
+  echo "버킷 복사가 실패했다 (인스턴스 안의 백업은 됐다):" >&2
+  journalctl -u blog-offsite -n 40 --no-pager >&2
+  exit 1
+}
+
 echo
 echo "== 확인 =="
+journalctl -u blog-offsite -n 20 --no-pager | tail -12
 journalctl -u blog-backup -n 20 --no-pager | tail -8
 systemctl list-timers blog-backup.timer --no-pager
 ls -la /var/backups/blog/

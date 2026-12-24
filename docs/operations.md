@@ -35,9 +35,10 @@
   동기화 비교는 행을 추출해 확인한다. posts의 id·slug·status·updated_at 지문만으로 본문·설정 등
   DB 전체의 동일성이 증명되는 것은 아니다. 변경 대상 값과 렌더링 결과도 확인한다.
 - 백업은 `VACUUM INTO`로 만들고 열어서 확인한다. 새 백업 성공 후 오래된 것을 지운다.
-  인스턴스 안에 7벌을 유지하는 기존 구성과 외부 자동 백업은 다른 문제다.
-- 첨부 파일은 `/var/lib/blog/files`에 있고 **DB 백업에 들어가지 않는다.** `deploy/fetch-db.sh`가
-  끝에 부르는 `deploy/fetch-files.sh`가 없는 것만 `backups/files/`로 받는다. 이것이 유일한 사본이다.
+  인스턴스 안에 7벌을 두고, 이어서 버킷(`gs://statcode-blog-backup`)에 DB 30일치를 둔다.
+  GitHub Actions의 `verify-backup`이 매일 그 백업으로 블로그를 되살려 보고 실패하면 메일이 온다.
+- 첨부 파일은 `/var/lib/blog/files`에 있고 DB 백업에 들어가지 않는다. 매일 버킷의 `files/`로 복사한다.
+  맥에서 필요하면 `deploy/fetch-files.sh`가 없는 것만 `backups/files/`로 받는다(`fetch-db.sh`도 부른다).
   받은 첨부까지 로컬에서 보려면 서버에 `-files backups/files`를 준다.
 - 운영 환경의 포트·방화벽·인증서 만료일·콘텐츠 개수는 직접 확인해야 한다.
   과거 점검 결과를 현재 보증으로 쓰지 않는다.

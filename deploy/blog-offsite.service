@@ -1,0 +1,26 @@
+# /etc/systemd/system/blog-offsite.service
+#
+# blog-backup이 성공하면 이어서 돈다(그쪽의 OnSuccess=). 따로 부를 수도 있다:
+#   sudo systemctl start blog-offsite
+#
+# **blog-backup과 유닛을 가른 이유:** fetch-db.sh와 upload-db.sh가 blog-backup의
+# 성공을 기다린다. 한 유닛이면 버킷이 잠깐 안 될 때 그 둘까지 멈춘다.
+[Unit]
+Description=blog 백업과 첨부 파일을 버킷으로 복사
+Documentation=file:///opt/blog/backup-offsite.sh
+
+[Service]
+Type=oneshot
+ExecStart=/opt/blog/backup-offsite.sh
+# /var/backups/blog가 0700 blog라 root로 읽는다. 쓰는 곳은 없다.
+User=root
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=128M
+
+StandardOutput=journal
+StandardError=journal
