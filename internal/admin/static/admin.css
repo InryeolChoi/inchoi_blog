@@ -435,7 +435,7 @@ body.admin > * { max-width: none; }
 
 /* ── 형제 순서 목록 ────────────────────────────────────────────────
    **분류 화면이 그리는 그 목록이다**(web.SiblingOrder). 숫자를 적는 대신
-   보이는 차례에서 옮긴다. 글 화면의 바로 고치기와 같은 모양이다. */
+   공개 목록에 표시되는 차례에서 옮긴다. */
 .ad-siblings { grid-column: 1 / -1; min-width: 0; }
 .ad-sibs-cap, .ad-sibs-why { margin: 0 0 .35rem; font-size: .75rem; color: var(--ink-dim); }
 .ad-sibs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); }
@@ -593,4 +593,74 @@ body.admin > .ad-ai-review, .ad-ai-review {
   .ad-doc .workspace { margin-inline-start: 46px; }
   .ad-pane-doc .ad-btn { min-height: 44px; }
   .ad-pane-doc .ad-body { font-size: 16px; }
+}
+
+.category-rename-dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1rem;
+  color: var(--ink); background: var(--bg);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--hard-shadow);
+}
+.category-rename-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.category-rename-dialog h2 { margin: 0 0 1rem; font-size: 1.15rem; }
+.category-rename-dialog label { display: block; margin-bottom: .35rem; }
+.category-rename-dialog input {
+  box-sizing: border-box;
+  width: 100%; padding: .5rem .65rem;
+  color: inherit; background: var(--bg); border: 1px solid var(--ink);
+  font: inherit; font-size: max(1rem, 16px);
+}
+.category-rename-dialog p { margin: .6rem 0 0; overflow-wrap: anywhere; }
+.category-rename-dialog p:empty { margin: 0; }
+.category-rename-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+.category-rename-actions button { min-height: 44px; font-family: inherit; cursor: pointer; }
+.category-rename-actions button[type="submit"]:enabled { background: var(--rail); color: #121415; }
+.category-rename-actions button:disabled { opacity: .6; cursor: default; }
+
+/* ── 커서 위의 수식 상자 ───────────────────────────────────────
+   **수식만 따로 띄우는 이유**는 글자로 봐서는 맞게 썼는지 알 수 없어서다.
+   오른쪽 미리보기까지 눈을 옮겨 찾는 사이에 어디를 고치고 있었는지 놓친다.
+   떠 있는 것이라 본문 위에 겹치므로, 판 어긋남 그림자로 지면과 떼어 둔다. */
+.math-live {
+  position: fixed; z-index: 40; max-width: min(90vw, 30rem);
+  padding: .5rem .7rem;
+  color: var(--ink); background: var(--bg);
+  border: 1px solid var(--ink); border-radius: 0;
+  box-shadow: 4px 4px 0 var(--hard-shadow);
+  font-size: 1rem; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none;
+}
+.math-live[hidden] { display: none; }
+/* 안 되는 동안에는 안 된다고 적는다. 조용히 옛 그림을 남겨두면 다 고친 줄
+   알고 넘어간다 — 되는 순간 그림으로 바뀌는 것이 곧 "이제 맞다"는 신호다. */
+.math-live.is-bad {
+  color: var(--warn); border-color: var(--warn);
+  font: .78rem/1.5 var(--mono); white-space: pre-wrap;
+}
+
+/* ── `/` 조각 팔레트 ────────────────────────────────────────────────
+   body에 직접 붙는다(position: fixed). 편집 칸 안에 두면 textarea의
+   overflow에 잘린다 — textarea 안에는 요소를 겹칠 수 없다. */
+.pal {
+  position: fixed; z-index: 50;
+  min-width: 15rem; max-width: 22rem; max-height: 17rem; overflow-y: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 0;
+  box-shadow: 0 .5rem 1.6rem rgba(0, 0, 0, .28);
+  padding: .25rem;
+}
+.pal-row {
+  display: flex; align-items: baseline; gap: .6rem;
+  padding: .34rem .5rem; border-radius: 0; cursor: pointer;
+  font-size: .85rem;
+}
+.pal-row.on { background: var(--surface); }
+.pal-name { flex: 1; color: var(--ink); }
+.pal-hint { color: var(--ink-dim); font-size: .76rem; white-space: nowrap; }
+
+@media (pointer: coarse) {
+  /* `/` 조각 팔레트도 손가락으로 고른다. */
+  .pal-row { min-height: 44px; align-items: center; font-size: 16px; }
+  .pal-hint { font-size: .8rem; }
 }
