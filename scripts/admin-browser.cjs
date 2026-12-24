@@ -4,6 +4,7 @@
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || "playwright");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
+const { createHash, randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createServer } = require("node:net");
@@ -19,6 +20,11 @@ async function run(browser, scenario, width, colorScheme) {
   const url = "http://" + addr;
   const dir = fs.mkdtempSync(join(tmpdir(), "cms-browser-"));
   // 각 경우가 별도 DB와 요청 한도를 사용한다. 환경변수와 기존 DB 경로는 전달하지 않는다.
+  // 포트를 다시 바인딩하는 사이 다른 서버가 차지해도 그쪽에 쓰지 않는다.
+  const marker = randomBytes(32);
+  const name = createHash("sha256").update(marker).digest("hex") + ".mp4";
+  fs.mkdirSync(join(dir, "files"));
+  fs.writeFileSync(join(dir, "files", name), marker);
   const srv = spawn(
     resolve(process.argv[2]),
     ["-admin", "-admin-no-auth", "-db", join(dir, "test.db"), "-addr", addr],
@@ -30,9 +36,15 @@ async function run(browser, scenario, width, colorScheme) {
     for (let n = 0; n < 80; n++) {
       if (srv.exitCode !== null || !srv.pid) break;
       try {
-        const res = await fetch(url, { redirect: "error" });
-        await res.body?.cancel();
-        if (res.ok) {
+        const res = await fetch(url + "/files/" + name, {
+          redirect: "error",
+          signal: AbortSignal.timeout(1000),
+        });
+        if (
+          res.ok &&
+          res.headers.get("content-length") === String(marker.length) &&
+          marker.equals(Buffer.from(await res.arrayBuffer()))
+        ) {
           ready = true;
           break;
         }
@@ -156,7 +168,7 @@ async function revision(p, url, width, colorScheme) {
       data: { title: slug, slug, status: "draft", body: sample },
     })
   ).json();
-  assert.equal(saved.body,sample);
+  assert.equal(saved.body, sample);
   const requests = [];
   let hold;
   const held = new Promise((resolve) => (hold = resolve));
@@ -249,9 +261,18 @@ async function categories(p, url, width, colorScheme) {
   }
   assert.equal((await save()).categoryId, cat.id);
   await p.unroute("**/api/admin/categories");
-  // 페이지를 연달아 새로 열어 속도 제한을 소진하지 않도록 한다.
-  await delay(2300);
-  await p.reload();
+  if (colorScheme === "dark") {
+    // 새로고침은 캐시를 비우므로 같은 탭의 목록에서 다시 연다.
+    await p.locator("dialog[open]").waitFor();
+    await p.keyboard.press("Escape");
+    await p.locator(".ad-back").click();
+    await p.locator("a.ad-title").click();
+    await p.locator("#ad-category option").filter({ hasText: cat.name }).waitFor({ state: "attached" });
+  } else {
+    // 성공했지만 오래된 응답은 페이지를 새로 열어 갱신한다.
+    await delay(2300);
+    await p.reload();
+  }
   await p.locator(".ad-meta summary").click();
   await p.locator("#ad-category").selectOption("");
   assert.equal((await save()).categoryId, null);
