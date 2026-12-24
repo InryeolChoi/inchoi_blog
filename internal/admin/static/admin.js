@@ -1892,13 +1892,18 @@
       var markdown;
       try {
         markdown = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
-        if (!markdown.trim() || markdown.includes("\0")) throw new Error();
+        if (markdown.includes("\0")) throw new Error();
       } catch (_) {
-        editorNote.textContent = "내용이 있는 UTF-8 마크다운 파일을 선택하세요.";
+        editorNote.textContent = "UTF-8 마크다운 파일을 선택하세요.";
         return;
       }
       if (!doc.isConnected || saving) return;
-      if (!window.confirm("현재 본문을 파일 내용으로 바꿀까요? 신뢰할 수 있는 파일만 가져오세요. HTML이 포함될 수 있습니다. 저장 전까지 서버에 반영되지 않습니다.")) return;
+      if (new Blob([JSON.stringify(savePayload(markdown))]).size > 1048576) {
+        editorNote.textContent = "글 정보와 본문을 합친 저장 요청이 1MB를 넘습니다. 파일을 줄여 주세요.";
+        return;
+      }
+      var question = markdown.trim() ? "현재 본문을 파일 내용으로 바꿀까요?" : "빈 파일입니다. 현재 본문을 비울까요?";
+      if (!window.confirm(question + " 신뢰할 수 있는 파일만 가져오세요. HTML이 포함될 수 있습니다. 저장 전까지 서버에 반영되지 않습니다.")) return;
       showSource(markdown);
       editorNote.textContent = "파일을 불러왔습니다. 원문을 검토한 뒤 저장하세요.";
     });
@@ -2119,12 +2124,11 @@
       cancel.focus();
     }
 
-    function save() {
-      if (saving) return;
-      var payload = {
+    function savePayload(markdown) {
+      return {
         slug: slugInput.value.trim(),
         title: titleInput.value.trim(),
-        body: getBody(),
+        body: markdown,
         status: statusSelect.value,
         visibility: visSelect.value,
         // **rev를 반드시 같이 보낸다.** 이걸 빼면 서버가 거절한다 — 두 탭에서
@@ -2137,6 +2141,11 @@
         siblingOrder: order || [],
         originalCreatedAt: dateInput.value === originalDate ? (post.createdAt || "") : dateInput.value,
       };
+    }
+
+    function save() {
+      if (saving) return;
+      var payload = savePayload(getBody());
       saving = true;
       bodyPane.inert = true;
       status.className = "ad-status";
