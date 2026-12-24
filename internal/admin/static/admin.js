@@ -1749,9 +1749,7 @@
 
     // ── 순서를 목록에서 옮긴다 ────────────────────────────────────
     //
-    // 글 화면의 바로 고치기와 **같은 엔드포인트, 같은 규칙**이다
-    // (internal/web/static/inline-edit.js). 목록을 아는 것은 공개 쪽이고
-    // (web.SiblingOrder), 편집기가 제 눈으로 다시 세면 두 답이 갈라진다.
+    // 목록 순서는 공개 화면과 같은 규칙으로 서버에서 계산한다(web.SiblingOrder).
     var numberField = el("label", { class: "ad-field" }, [el("span", { text: "형제 순서" }),
       el("div", { class: "ad-order" }, [sortInput,
         el("label", { class: "ad-order-manual" },

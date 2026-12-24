@@ -26,19 +26,13 @@
 
      CDN에 무결성 해시를 걸어둔다. 파일이 바뀌면 브라우저가 실행을 거부한다.
      버전을 올릴 때 해시도 같이 바꿔야 한다 — 안 그러면 조용히 안 뜬다. */}}
-{{if or .Assets.Math .CanEdit}}
+{{if .Assets.Math}}
 {{/* 수식은 브라우저에서 그린다. 변환기와 goldmark 확장은 원문 LaTeX를
-     .math 안에 넣어두기만 한다(internal/markdown/math.go).
-
-     **고칠 수 있는 화면에서는 수식이 없어도 받는다.** 편집기는 작업 도구라
-     무엇을 칠지 미리 알 수 없다 — admin이 늘 받는 것과 같은 판단이고,
-     이게 없으면 수식 하나 없던 글에 수식을 쓸 때 미리보기도 커서 위의
-     수식 상자도 아무것도 안 그린다. **읽는 사람에게는 안 나간다**
-     (CanEdit은 로그인이 확인된 요청에서만 참이다). */}}
+     .math 안에 넣어두기만 한다(internal/markdown/math.go). */}}
 {{template "katex-cdn" .}}
 <script defer src="/static/math.js"></script>
 {{end}}
-{{if or .Assets.Code .CanEdit}}
+{{if .Assets.Code}}
 {{/* 코드 하이라이팅. 본문의 <pre><code class="language-xxx">를 색칠한다.
      common 묶음이 40여 개 언어를 담고 있어 python·c·r·bash·java 등 큰 것들을
      덮는다. 거기 없는 것만 그 언어가 실제로 나올 때 따로 받는다. */}}
@@ -73,17 +67,6 @@
      가는 링크라 빈 자리가 되지 않는다. */}}
 <script defer src="/static/youtube.js"></script>
 {{end}}
-{{if .Editor}}
-{{/* 글 화면에서 바로 고치기. **로그인이 확인된 요청에만 나간다** — 옵션을
-     안 준 서버(.Editor가 늘 빈 값)에서는 이 두 줄이 아예 안 실린다.
-     팔레트를 함께 싣는 이유는 admin 편집기와 같은 조각 목록을 쓰기 위해서다. */}}
-<script defer src="/static/palette.js"></script>
-{{/* 커서가 수식 안에 들어가면 그 자리 위에 그린 수식을 띄운다. palette.js의
-     캐럿 좌표를 쓰므로 그 뒤에 온다. */}}
-<script defer src="/static/math-live.js"></script>
-<script defer src="/static/inline-edit.js"></script>
-{{end}}
-{{if .RenameCategoryID}}<script defer src="/static/category-rename.js"></script>{{end}}
 {{if .Assets.Anim}}
 {{/* 이름 붙인 애니메이션. **본문에는 이름만 있고 JS는 여기 있다** —
      본문에 <script>를 담기 시작하면 그 글이 곧 XSS 벡터가 된다
@@ -273,51 +256,22 @@
 </ul>
 {{end}}
 
-{{/* pagetools는 제목 옆에 서는 글과 분류 편집 버튼이다.
-     `고치기`는 스크립트가 채우는 슬롯이라 화면마다 대상이 달라 따로 있다.
-
-     **정의를 layout에 한 벌만 둔다.** posttree와 같은 이유다 — 페이지마다
-     템플릿 집합을 따로 파싱하는데 layout은 모든 집합에 들어간다. 화면마다
-     복사하면 언젠가 하나를 빠뜨리고, 그 빠뜨림은 "쓸 수 있는데 길이 없다"로
-     조용히 나타난다(`라이프`가 실제로 그랬다).
-
-     **로그인했을 때만 채워진다.** NewPostURL은 Editor가 있을 때만 만들어지고
-     (server.go), 없으면 이 블록이 통째로 안 나간다. 화면이 권한을 판단하지
-     않는다 — 억지로 눌러봐야 admin이 401을 준다.
-
-     분류를 보고 있으면 그 분류를 미리 골라 보낸다. 평범한 링크라 스크립트가
-     없어도 눌리고, 여는 곳은 admin이다 — 분류·계층·날짜를 함께 정하는 자리가
-     거기라 여기서 편집기를 흉내 내지 않는다. */}}
+{{/* Admin 링크는 로그인한 요청에만 서버가 채운다. */}}
 {{define "pagetools"}}
-{{/* 낼 것이 없으면 껍데기도 안 낸다 — 빈 <div>가 남으면 gap이 자리를
-     차지해서 제목 옆에 이유 없는 공백이 생긴다. */}}
-{{if and .Editor (or .NewPostURL .EditSlug .RenameCategoryID)}}
+{{if or .NewPostURL .EditPostURL}}
 <div class="page-tools">
-  {{with .RenameCategoryID}}
-  <button id="category-rename" class="new-here" type="button" aria-haspopup="dialog"
-          data-category-id="{{.}}" data-category-name="{{$.Title}}" hidden>이름 수정</button>
-  {{end}}
-  {{with .NewPostURL}}<a class="new-here" href="{{.}}">
-    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75h-1.5V8.75H2.5v-1.5h4.75V2.5z"/></svg>
+  {{with .NewPostURL}}
+  <a class="new-here" href="/admin/data"><span data-i18n="manageCategories">분류 관리</span></a>
+  <a class="new-here" href="{{.}}">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75H7.25V8.75H2.5v-1.5h4.75V2.5z"/></svg>
     <span data-i18n="newPost">새 글</span>
-  </a>{{end}}
-  {{/* **`편집`은 <details>다.** 여는 일은 브라우저가 이미 할 줄 아는 것이라
-       스크립트를 쓰지 않는다(목차가 같은 방식이다). 커튼은 CSS 애니메이션이고
-       `prefers-reduced-motion`에서는 그냥 나타난다.
-
-       안의 `고치기`는 inline-edit.js가 채운다 — 클립보드처럼 JS 없이는 할 수
-       없는 일이라, 미리 찍어두면 눌러도 아무 일 없는 죽은 버튼이 남는다
-       (복사 버튼과 같은 판단이다). `지우기`도 같다. */}}
-  {{with .EditSlug}}
-  <details class="edit-menu">
-    <summary>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.1 2.3a1.7 1.7 0 0 1 2.4 2.4l-.9.9-2.4-2.4.9-.9zM10.3 4.1l2.4 2.4-6.5 6.5-3.1.7.7-3.1 6.5-6.5z"/></svg>
-      <span data-i18n="edit">편집</span>
-    </summary>
-    <div class="edit-menu-panel">
-      <div class="edit-here-slot" data-inline-edit="{{.}}"></div>
-    </div>
-  </details>
+  </a>
+  {{end}}
+  {{with .EditPostURL}}
+  <a class="new-here" href="{{.}}">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.1 2.3a1.7 1.7 0 0 1 2.4 2.4l-.9.9-2.4-2.4.9-.9zM10.3 4.1l2.4 2.4-6.5 6.5-3.1.7.7-3.1 6.5-6.5z"/></svg>
+    <span data-i18n="edit">편집</span>
+  </a>
   {{end}}
 </div>
 {{end}}
@@ -863,36 +817,7 @@
     border: 2px solid var(--ink); border-bottom: none;
   }
 
-  /* ── 글 화면에서 바로 고치기 ─────────────────────────────────
-     로그인이 확인된 사람에게만 나간다(internal/web/server.go의 WithEditor).
-     안 준 서버에서는 이 규칙들이 걸릴 요소가 아예 없다. */
-  /* 커튼 안의 버튼들. 슬롯은 제 여백을 안 쓴다 — 간격은 판이 정한다. */
-  .edit-here-slot { margin: 0; display: flex; flex-direction: column; gap: 1px; }
-  /* 커튼 안에서는 **테두리가 아니라 판의 틈이 칸을 가른다.** 2px 테두리를
-     그대로 쓰면 판 안에 상자가 겹쳐 보인다. */
-  .edit-here, .del-here {
-    font: inherit; font-size: .78rem; line-height: 1; cursor: pointer;
-    display: flex; align-items: center; gap: .4rem;
-    padding: .42rem .7rem; text-align: left; white-space: nowrap;
-    color: var(--ink); background: var(--bg); border: 0;
-  }
-  .edit-here svg, .del-here svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
-  .edit-here:hover, .edit-here:focus-visible { background: var(--rail); color: #121415; }
-  /* 지우기는 되돌릴 수 없는 행동이라 **hover에서 경고색**이다. 평소에도
-     빨갛게 두지는 않는다 — 늘 빨간 것은 곧 안 보이는 것이 된다. */
-  .del-here:hover, .del-here:focus-visible { background: var(--warn); color: #fff; }
-
-  /* 제목 옆의 새 글. **바로 옆 `고치기`와 같은 알약이다**(2px 잉크 테두리) —
-     둘 다 이 화면에서 글에 손대는 자리라 생김새가 갈리면 안 된다. 다른 점은
-     하나뿐이다: 고치기는 여기서 열리는 버튼이고 이건 admin으로 나가는
-     링크라 아이콘을 단다.
-
-     **제목과 같은 줄에 서되 제목을 밀어내지 않는다.** .head-row가 wrap이라
-     좁아지면 아래로 내려간다 — 제목이 줄어들 자리를 버튼에 내주면 긴 제목이
-     통째로 쪼개진다. */
-  /* 제목과 버튼이 **한 줄에 나란히** 선다. 버튼 묶음은 오른쪽 끝이다.
-     `align-items: center`인 이유는 제목이 크고 버튼이 작아서다 — baseline로
-     맞추면 버튼이 제목 아래쪽에 매달려 평행으로 안 보인다. */
+  /* 제목과 Admin 링크는 좁은 화면에서 줄을 나눠 배치한다. */
   .head-row {
     display: flex; flex-wrap: wrap; align-items: center;
     gap: .5rem .7rem;
@@ -901,8 +826,9 @@
   /* **오른쪽 끝으로 민다.** 제목이 길어 줄이 넘치면 wrap이 아래로 내리고,
      그때도 오른쪽에 붙는다. */
   .page-tools {
-    margin-left: auto; flex: none;
-    display: flex; align-items: center; gap: .4rem;
+    margin-left: auto; max-width: 100%;
+    display: flex; flex-wrap: wrap; justify-content: flex-end;
+    align-items: center; gap: .4rem;
   }
   .new-here {
     display: inline-flex; align-items: center; gap: .35rem; flex: none;
@@ -912,239 +838,7 @@
     border: 2px solid var(--ink);
   }
   .new-here svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
-  button.new-here { font-family: inherit; cursor: pointer; }
-  .new-here[hidden] { display: none; }
   .new-here:hover, .new-here:focus-visible { background: var(--rail); color: #121415; }
-
-  .category-rename-dialog {
-    box-sizing: border-box;
-    width: min(26rem, calc(100% - 2rem));
-    padding: 1rem;
-    color: var(--ink); background: var(--bg);
-    border: 2px solid var(--ink);
-    box-shadow: 4px 4px 0 var(--hard-shadow);
-  }
-  .category-rename-dialog::backdrop { background: rgb(0 0 0 / 55%); }
-  .category-rename-dialog h2 { margin: 0 0 1rem; font-size: 1.15rem; }
-  .category-rename-dialog label { display: block; margin-bottom: .35rem; }
-  .category-rename-dialog input {
-    box-sizing: border-box;
-    width: 100%; padding: .5rem .65rem;
-    color: inherit; background: var(--bg); border: 1px solid var(--ink);
-    font: inherit; font-size: max(1rem, 16px);
-  }
-  .category-rename-dialog p { margin: .6rem 0 0; overflow-wrap: anywhere; }
-  .category-rename-dialog p:empty { margin: 0; }
-  .category-rename-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
-  .category-rename-actions button { min-height: 44px; }
-  .category-rename-actions button[type="submit"]:enabled { background: var(--rail); color: #121415; }
-  .category-rename-actions button:disabled { opacity: .6; cursor: default; }
-
-  /* ── `편집` 커튼 ──────────────────────────────────────────────
-     <details>라 **스크립트가 없어도 열린다**(목차와 같은 방식). 여기서
-     CSS가 하는 일은 여는 모습을 커튼으로 만드는 것뿐이다. */
-  .edit-menu { position: relative; }
-  .edit-menu > summary {
-    display: inline-flex; align-items: center; gap: .35rem;
-    padding: .32rem .6rem; cursor: pointer; list-style: none;
-    font-size: .78rem; line-height: 1;
-    color: var(--ink); background: var(--bg); border: 2px solid var(--ink);
-  }
-  .edit-menu > summary::-webkit-details-marker { display: none; }
-  .edit-menu > summary svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
-  .edit-menu > summary:hover, .edit-menu > summary:focus-visible { background: var(--rail); color: #121415; }
-  /* 열려 있는 동안 눌린 것처럼 보인다 — 커튼이 어디서 나왔는지 알려준다. */
-  .edit-menu[open] > summary { background: var(--rail); color: #121415; }
-  /* **떠 있는 판이라 아래 본문을 밀지 않는다.** 밀면 커튼을 여닫을 때마다
-     글이 위아래로 뛴다. 오른쪽 끝에 맞춰 떨어진다. */
-  .edit-menu-panel {
-    position: absolute; z-index: 25; top: calc(100% + .3rem); right: 0;
-    min-width: 100%;
-    display: flex; flex-direction: column; gap: 1px;
-    padding: 1px;
-    background: var(--ink); border: 2px solid var(--ink);
-    box-shadow: 4px 4px 0 var(--hard-shadow);
-    animation: curtain .16s ease-out;
-    transform-origin: top center;
-  }
-  /* 커튼: 위에서 아래로 내려온다. **transition이 아니라 animation이다** —
-     <details>는 닫혀 있는 동안 안쪽을 아예 안 그려서, 열리는 순간 요소가
-     새로 생긴다. 새로 생긴 요소에는 transition이 걸리지 않는다. */
-  @keyframes curtain {
-    from { clip-path: inset(0 0 100% 0); opacity: .4; }
-    to   { clip-path: inset(0 0 0 0);    opacity: 1; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .edit-menu-panel { animation: none; }
-  }
-
-  .edit-bar {
-    display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
-    padding: .5rem 0 .7rem; border-bottom: 1px solid var(--line); margin-bottom: .8rem;
-  }
-  .edit-title {
-    font: inherit; font-weight: 600; flex: 1 1 12rem; min-width: 0;
-    padding: .35rem .5rem; color: var(--ink); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 0;
-  }
-  .edit-status { font: inherit; font-size: .82rem; padding: .3rem; }
-  .edit-spacer { flex: 1; }
-  .edit-note { font-size: .78rem; color: var(--ink-dim); }
-  .edit-error { color: var(--warn); }
-  .edit-more { font-size: .78rem; color: var(--ink-dim); }
-  .edit-btn {
-    font: inherit; font-size: .8rem; line-height: 1; cursor: pointer;
-    padding: .38rem .7rem; border-radius: 0;
-    color: var(--ink-dim); background: var(--bg); border: 1px solid var(--line);
-  }
-  /* 주 동작은 하늘색 블록. 그 위 글자는 언제나 검정이라 테마가 같다. */
-  .edit-btn.primary { color: #121415; background: var(--rail); border-color: var(--ink); font-weight: 700; }
-  .edit-warn {
-    margin: 0 0 .6rem; padding: .5rem .7rem; font-size: .8rem;
-    color: var(--ink-dim); background: var(--surface);
-    border: 1px solid var(--line); border-radius: 0;
-  }
-  /* 편집 중에는 본문 폭 제한(--measure)을 풀고 열을 둘로 나눈다. 좁은
-     화면에서는 위아래로 쌓인다 — 375px에서 두 열은 어느 쪽도 못 읽는다. */
-  /* 편집 중에는 글 읽는 데 쓰는 것을 치운다. **목차는 저장된 본문에서 뽑은
-     것이라 고치는 동안 이미 낡았고**, 좁은 화면에서는 그것 때문에 정작
-     글 쓰는 칸까지 한참 스크롤해야 한다. 무엇을 치울지는 여기가 정한다 —
-     inline-edit.js는 `body.editing` 한 글자만 뒤집는다. */
-  body.editing nav.toc { display: none; }
-
-  /* ── 분류 · 계층 · 날짜 ────────────────────────────────────────
-     **접어둔다.** 본문이 주인공이라 네 칸이 늘 펼쳐져 있으면 시끄럽다.
-     <details>라 여는 일은 브라우저가 한다 — 목차와 같은 방식이다. */
-  .edit-meta { margin-bottom: .8rem; border: 1px solid var(--line); }
-  .edit-meta > summary {
-    padding: .38rem .6rem; cursor: pointer; list-style: none;
-    font: 700 .72rem var(--mono); letter-spacing: .06em;
-    color: var(--band-fg); background: var(--band-bg);
-  }
-  .edit-meta > summary::-webkit-details-marker { display: none; }
-  /* **`minmax(0, 1fr)`이어야 한다.** 그냥 `1fr`이면 최소 폭이 min-content라,
-     `<select>`가 제일 긴 옵션(`개발 > 클라이언트 & UI > Javascript`)만큼
-     칸을 밀어낸다 — 글자를 16px로 키우자 390px 화면이 48px 넘쳤다.
-     같은 이유로 label에도 `min-width: 0`이 필요하다(grid 항목의 기본
-     최소 폭도 auto다). */
-  .edit-meta-grid {
-    display: grid; gap: .5rem; padding: .6rem;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  @media (min-width: 40rem) {
-    .edit-meta-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  }
-  .edit-meta-grid label { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
-  /* **`display`를 준 요소에는 `hidden`이 안 먹는다.** 기본 시트의
-     `[hidden] { display: none }`과 특정성이 같아 나중에 선언된 위 규칙이
-     이긴다 — 감췄다고 믿은 칸이 그대로 보인다(실제로 그랬다). */
-  .edit-meta-grid label[hidden] { display: none; }
-  .edit-meta-grid span { font-size: .72rem; color: var(--ink-dim); }
-  .edit-meta-in {
-    font: inherit; font-size: .82rem; padding: .3rem;
-    color: var(--ink); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 0;
-    min-width: 0;
-  }
-  /* 순서 숫자와 `화면에 적용`은 한 쌍이다. **숫자만으로는 화면이 안 바뀌므로**
-     (공개 목록이 sort_order를 안 믿는다 — web.sortPosts) 떼어 놓으면 안 듣는
-     칸으로 보인다. 한 줄에 붙여 둘이 같이 하는 일임을 보인다. */
-  .edit-order { display: flex; align-items: center; gap: .4rem; min-width: 0; }
-  .edit-order .edit-meta-in { flex: 1; min-width: 0; }
-  .edit-meta-grid label.edit-order-manual {
-    flex: none; flex-direction: row; align-items: center; gap: .2rem;
-    white-space: nowrap; cursor: pointer;
-  }
-  .edit-meta-chk { flex: none; margin: 0; accent-color: var(--rail); }
-
-  /* ── 커서 위의 수식 상자 ───────────────────────────────────────
-     **수식만 따로 띄우는 이유**는 글자로 봐서는 맞게 썼는지 알 수 없어서다.
-     오른쪽 미리보기까지 눈을 옮겨 찾는 사이에 어디를 고치고 있었는지 놓친다.
-     떠 있는 것이라 본문 위에 겹치므로, 판 어긋남 그림자로 지면과 떼어 둔다. */
-  .math-live {
-    position: fixed; z-index: 40; max-width: min(90vw, 30rem);
-    padding: .5rem .7rem;
-    color: var(--ink); background: var(--bg);
-    border: 1px solid var(--ink); border-radius: 0;
-    box-shadow: 4px 4px 0 var(--hard-shadow);
-    font-size: 1rem; overflow-x: auto; overflow-y: hidden;
-    scrollbar-width: none;
-  }
-  .math-live[hidden] { display: none; }
-  /* 안 되는 동안에는 안 된다고 적는다. 조용히 옛 그림을 남겨두면 다 고친 줄
-     알고 넘어간다 — 되는 순간 그림으로 바뀌는 것이 곧 "이제 맞다"는 신호다. */
-  .math-live.is-bad {
-    color: var(--warn); border-color: var(--warn);
-    font: .78rem/1.5 var(--mono); white-space: pre-wrap;
-  }
-
-  /* ── 형제 순서 목록 ────────────────────────────────────────────
-     **분류 화면이 그리는 그 목록이다**(web.SiblingOrder). 숫자를 적는 대신
-     보이는 차례에서 옮긴다. 상자 모양은 인라인 데이터베이스를 펼친 것과
-     같은 계열이다 — 둘 다 "여기 이런 목록이 있다"를 말하는 자리다. */
-  .edit-siblings { grid-column: 1 / -1; min-width: 0; font-size: .8rem; }
-  .edit-sibs-cap, .edit-sibs-why {
-    margin: 0 0 .35rem; font-size: .72rem; color: var(--ink-dim);
-  }
-  .edit-sibs {
-    list-style: none; margin: 0; padding: 0;
-    border: 1px solid var(--line);
-  }
-  .edit-sibs li {
-    display: flex; align-items: center; gap: .3rem;
-    padding: .3rem .45rem; border-top: 1px solid var(--line);
-  }
-  .edit-sibs li:first-child { border-top: 0; }
-  .edit-sib-t {
-    flex: 1; min-width: 0; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap;
-  }
-  /* 지금 고치는 글은 **반전 블록**이다. 사이드바의 현재 위치와 같은 신호라,
-     목록 어디쯤인지가 한눈에 보인다. */
-  .edit-sibs li.is-me { background: var(--rail); color: #121415; font-weight: 600; }
-  .edit-sib-mv {
-    flex: none; display: flex; align-items: center; justify-content: center;
-    width: 1.7rem; height: 1.7rem; padding: 0;
-    color: inherit; background: var(--bg);
-    border: 1px solid var(--line); border-radius: 0; cursor: pointer;
-  }
-  .edit-sib-mv svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.6; }
-  .edit-sib-mv[disabled] { opacity: .3; cursor: default; }
-
-  /* ── 블록 문서 ────────────────────────────────────────────────
-     **평소에는 완성된 화면만 보인다.** 문단을 누르면 그 문단만 원문이 되고,
-     벗어나면 곧바로 다시 그려진다 — 두 칸으로 나뉘어 눈이 오가던 것을 없앤다.
-
-     그리는 것은 서버라(POST /api/admin/blocks) 여기 보이는 것이 곧 발행될
-     화면이다. 그래서 블록의 겉모습에 손대지 않는다 — 누를 수 있다는 표시만
-     얹는다. */
-  .edit-doc { margin-top: .4rem; }
-  .eblk {
-    position: relative;
-    padding: .1rem .5rem; margin: 0 -.5rem;
-    border-left: 2px solid transparent; cursor: text;
-  }
-  .eblk > :first-child { margin-top: 0; }
-  .eblk > :last-child { margin-bottom: 0; }
-  /* 누를 수 있다는 표시는 **왼쪽 띠 하나**다. 바탕색을 깔면 그 문단이
-     본문에서 어떻게 보일지가 가려진다 — 여기 보이는 것이 곧 발행될 화면이라는
-     것이 이 방식의 전부다. */
-  .eblk:hover { border-left-color: var(--rail); }
-  .eblk.on { border-left-color: var(--ink); cursor: auto; }
-  .eblk-src {
-    display: block; width: 100%; margin: 0;
-    font: .85rem/1.62 var(--mono); color: var(--ink); background: var(--bg);
-    border: 1px solid var(--ink); border-radius: 0;
-    padding: .5rem .6rem; resize: none; overflow: hidden;
-  }
-  .eblk-src:focus-visible { outline: 2px solid var(--rail); outline-offset: 1px; }
-  /* 글 끝의 빈 자리. **빈 문서에도 쓸 자리가 있어야 한다.** */
-  .eblk-add {
-    margin: .6rem -.5rem 0; padding: .5rem;
-    font: .78rem/1 var(--mono); color: var(--ink-dim);
-    border: 1px dashed var(--line-mid); cursor: text;
-  }
-  .eblk-add:hover { color: var(--ink); border-color: var(--ink); }
 
   /* ── 홈의 최근 글 ────────────────────────────────────────────────
      표제지가 주인공이라 목록은 조용해야 한다. 제목과 날짜 두 칸뿐이고
@@ -1166,25 +860,6 @@
     font-size: .78rem; color: var(--ink-dim); font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-
-  /* ── `/` 조각 팔레트 ────────────────────────────────────────────────
-     body에 직접 붙는다(position: fixed). 편집 칸 안에 두면 textarea의
-     overflow에 잘린다 — textarea 안에는 요소를 겹칠 수 없다. */
-  .pal {
-    position: fixed; z-index: 50;
-    min-width: 15rem; max-width: 22rem; max-height: 17rem; overflow-y: auto;
-    background: var(--bg); border: 1px solid var(--line); border-radius: 0;
-    box-shadow: 0 .5rem 1.6rem rgba(0, 0, 0, .28);
-    padding: .25rem;
-  }
-  .pal-row {
-    display: flex; align-items: baseline; gap: .6rem;
-    padding: .34rem .5rem; border-radius: 0; cursor: pointer;
-    font-size: .85rem;
-  }
-  .pal-row.on { background: var(--surface); }
-  .pal-name { flex: 1; color: var(--ink); }
-  .pal-hint { color: var(--ink-dim); font-size: .76rem; white-space: nowrap; }
 
   /* ── 이름 붙인 애니메이션 ────────────────────────────────────
      본문에는 `:::anim 이름`만 있고 실제 JS는 static/anim.js에 있다.
@@ -1686,10 +1361,6 @@
   :root[data-theme="dark"] .hljs-built_in,
   :root[data-theme="dark"] .hljs-type,
   :root[data-theme="dark"] .hljs-variable { color: #E8B77D !important; }
-  /* ══ 손가락 규칙은 맨 끝이다 ══════════════════════════════════
-     같은 특정성이면 **나중에 나온 것이 이긴다.** 위에서 정의한 뒤에
-     두면 `.pal-row`처럼 나중에 선언된 규칙이 이걸 되돌린다 —
-     실제로 팔레트 글자가 13.6px로 남아 iOS 확대를 못 막고 있었다. */
   /* ── 손가락으로 누르는 화면 ──────────────────────────────────
      **터치 기기에서만 커진다**(`pointer: coarse`). 마우스는 픽셀 하나를
      조준할 수 있지만 손가락은 못 한다 — Apple HIG가 44pt를 최소로 잡는
@@ -1722,36 +1393,7 @@
     }
     .burger { min-width: 44px; min-height: 44px; justify-content: center; }
 
-    /* 제목 옆 손질 버튼과 커튼 안. */
-    .new-here, .edit-menu > summary { min-height: 44px; }
-    .edit-here, .del-here { min-height: 44px; }
-
-    /* 편집기. 여기서 오래 머무르므로 특히 중요하다. */
-    .edit-btn { min-height: 44px; }
-    /* 문단을 손가락으로 누른다. 한 줄짜리 문단도 눌러지는 크기여야 한다. */
-    .eblk, .eblk-add { min-height: 44px; }
-    .edit-title, .edit-status, .edit-meta-in { min-height: 44px; }
-    /* 체크박스 자체는 안 키운다 — 그러면 네모가 글자를 압도한다. 라벨까지가
-       누르는 자리라 그 라벨의 높이만 넓힌다. */
-    .edit-meta-grid label.edit-order-manual { min-height: 44px; }
-    .edit-sib-mv { width: 44px; height: 44px; }
-    .edit-sibs li { min-height: 44px; }
-    .edit-meta > summary { min-height: 44px; display: flex; align-items: center; }
-    /* 글자 링크라 padding으로 넓힌다 — 상자를 씌우면 버튼처럼 보인다. */
-    .edit-more { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .4rem; }
-
-    /* **입력칸 글자는 16px 아래로 내려가면 안 된다.** iOS 사파리는 그보다
-       작은 칸에 포커스하면 화면을 제멋대로 확대한다 — 폰에서 글을 쓰려고
-       탭하는 순간 레이아웃이 튀고, 그 뒤로는 확대된 채로 편집하게 된다.
-       (`maximum-scale=1`로 확대를 막는 길도 있지만 그건 두 손가락 확대까지
-       빼앗는다. 글자를 키우는 쪽이 맞다.)
-
-       **본문 textarea가 특히 중요하다** — 편집기에서 제일 오래 머무는 칸이다. */
-    .eblk-src, .edit-title, .edit-status, .edit-meta-in { font-size: 16px; }
-
-    /* `/` 조각 팔레트도 손가락으로 고른다. */
-    .pal-row { min-height: 44px; align-items: center; font-size: 16px; }
-    .pal-hint { font-size: .8rem; }
+    .new-here { min-height: 44px; }
 
     /* 코드블록의 복사 버튼. **평소에도 또렷하게 둔다** — 모바일에는
        hover가 없어서 흐리면 있는 줄도 모른다. */

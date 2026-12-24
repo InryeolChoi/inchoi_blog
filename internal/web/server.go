@@ -87,7 +87,7 @@ type Option func(*options)
 // 켜고 끄는 것을 실수해도 새는 방향이 아니라 막는 방향으로 틀리게 둔다.
 func WithDrafts() Option { return func(o *options) { o.showDrafts = true } }
 
-// WithEditor는 **글 화면에서 바로 고치는 길**을 연다. fn은 요청을 보고
+// WithEditor는 공개 화면에 Admin 편집 링크를 제공한다. fn은 요청을 보고
 // 들어와 있는 계정 이름을 주거나, 없으면 빈 문자열을 준다.
 //
 // # 왜 함수로 받나
@@ -98,9 +98,8 @@ func WithDrafts() Option { return func(o *options) { o.showDrafts = true } }
 //
 // # 기본값은 "닫힘"이다
 //
-// 이 옵션을 안 주면 글 화면은 예전 그대로다 — 고치기 버튼도, 편집기
-// 스크립트도 나가지 않는다. `-admin`이 없는 배포에서 실수로 열리는 일이
-// 없어야 한다. cmd/blog가 admin을 켤 때만 이걸 건넨다.
+// 이 옵션을 안 주면 Admin 편집 링크가 나오지 않는다. cmd/blog가 Admin을
+// 켤 때만 이걸 건넨다.
 func WithEditor(fn func(*http.Request) string) Option {
 	return func(o *options) { o.editorFor = fn }
 }
@@ -172,16 +171,8 @@ type Crumb struct {
 type pageData struct {
 	Title string
 	// Home은 홈 표제지의 문구다. 홈에서만 채운다(settings.go).
-	Home HomeText
-	// CanEdit은 **이 화면에서 실제로 편집기가 열리는지**다. 로그인이 확인됐고
-	// (Editor) 고칠 대상이 있을 때(EditSlug) 참이다.
-	//
-	// 두 칸을 따로 두는 이유: Editor는 "누가 들어와 있나", EditSlug는 "무엇을
-	// 고칠 수 있나"라 질문이 다르다. 자산을 실을지는 그 둘이 함께여야 정해진다 —
-	// 갈래 카드만 있는 분류처럼 고칠 본문이 없는 화면에 편집기용 CDN을 실을
-	// 이유가 없다.
-	CanEdit bool
-	Trail   []Crumb
+	Home  HomeText
+	Trail []Crumb
 	// BasePath는 현재 카테고리의 경로다. 하위 링크를 이 뒤에 붙인다.
 	BasePath   string
 	Categories []Category
@@ -225,19 +216,11 @@ type pageData struct {
 	// Editor는 지금 들어와 있는 계정 이름이다. 비어 있으면 **고치는 길이
 	// 화면에 아예 없다.** WithEditor를 안 준 서버에서는 언제나 비어 있다.
 	Editor string
-	// EditSlug는 **이 화면에서 고칠 수 있는 글**이다. 글 상세면 그 글이고,
-	// 표지가 펼쳐진 분류면 표지 글이다. 갈래 카드만 있는 화면처럼 본문이
-	// 없는 곳은 비어 있다 — 누를 대상이 없는 버튼을 만들지 않는다.
-	//
-	// **로그인 여부와 무관하게 핸들러가 채운다.** 여기서 정하는 것은 "무엇을
-	// 고칠 수 있나"이고 "고쳐도 되나"는 Editor가 정한다(render가 나중에
-	// 채운다). 두 질문을 한 칸에 밀어 넣으면 핸들러가 세션을 알아야 한다.
-	EditSlug string
-	// NewPostURL은 이 화면에서 글을 새로 쓰러 가는 길이다. 비어 있으면
-	// 그 길이 화면에 없다 — Editor와 newPostCat 둘 다 있을 때만 채워진다.
-	NewPostURL string
-	// RenameCategoryID는 로그인한 편집자가 보는 분류 화면에서만 채운다.
-	RenameCategoryID int64
+	// editSlug는 글 상세나 펼쳐진 분류 표지에서 Admin으로 넘길 글이다.
+	editSlug string
+	// EditPostURL과 NewPostURL은 로그인한 요청에만 채운다.
+	EditPostURL string
+	NewPostURL  string
 	// newPostCat은 **새 글에 미리 골라 넣을 분류**다. 분류 화면에서만 채운다.
 	//
 	// # 왜 분류 화면에만 두나
@@ -333,12 +316,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data.Editor = s.editorFor(r)
 	}
 	data.NewPostURL = newPostURL(data.Editor, data.newPostCat)
-	if data.Editor != "" {
-		data.RenameCategoryID = data.newPostCat
+	if data.Editor != "" && data.editSlug != "" {
+		data.EditPostURL = "/admin/edit/" + url.PathEscape(data.editSlug)
 	}
-	// 편집기가 실제로 열리는 화면에서만 그 도구를 싣는다. 읽는 사람에게는
-	// 예전과 한 바이트도 다르지 않다.
-	data.CanEdit = data.Editor != "" && data.EditSlug != ""
 
 	data.LoginURL = "/admin/login?next=" + url.QueryEscape(r.URL.RequestURI())
 	data.Nav = nav
@@ -588,7 +568,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		newPostCat: current.ID,
 		// 표지 본문이 실제로 펼쳐질 때만 고칠 수 있다. 갈래 카드가 있는
 		// 화면은 본문을 안 그리므로(category.html) 고칠 대상도 없다.
-		EditSlug:   coverEditSlug(coverPost, deck),
+		editSlug:   coverEditSlug(coverPost, deck),
 		Body:       cover.HTML,
 		AfterPosts: cover.AfterPosts,
 		Links:      linksFor(current.Slug),
@@ -797,7 +777,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		Title:     post.Title,
 		Trail:     crumbList,
 		Post:      post,
-		EditSlug:  post.Slug,
+		editSlug:  post.Slug,
 		Body:      rendered.HTML,
 		Outline:   rendered.Outline,
 		Branches:  branches,
@@ -923,21 +903,7 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// newPostURL은 새 글로 가는 길이다. **둘 다 있어야 낸다.**
-//
-//	editor == ""  → 로그인하지 않았다. 주소 자체를 안 만든다.
-//	cat    == 0   → 넘길 분류가 없다(홈·글 상세). 위 newPostCat 참고.
-//
-// # 왜 함수로 뺐나
-//
-// 이 판정은 **관문이 아니다.** 버튼을 안 그린다고 아무것도 못 하게 되지
-// 않고, 억지로 눌러봐야 /api/admin이 401을 준다 — 진짜 관문은 언제나
-// 서버의 세션 검사다(internal/admin의 guard).
-//
-// 그래도 따로 뺀 이유는 **테스트가 이 조건을 직접 겨냥할 수 있게** 하려는
-// 것이다. 화면(HTML)으로만 확인하면 pagetools의 `.Editor` 검사가 한 겹 더
-// 막아줘서, 여기서 로그인 여부를 빼먹어도 테스트가 통과한다. 실제로 그
-// 돌연변이가 안 잡혔다 — 사고는 아니었지만 **지켜지지 않는 조건이었다.**
+// newPostURL은 로그인한 사용자가 보고 있는 분류를 Admin 새 글에 전달한다.
 func newPostURL(editor string, cat int64) string {
 	if editor == "" || cat == 0 {
 		return ""
