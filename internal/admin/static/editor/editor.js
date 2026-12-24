@@ -69,9 +69,11 @@ function writeMarkdown(doc, originalDocument) {
   doc.forEach(node => {
     if (node.type === paragraph && !node.content.size && node.attrs.sourceId === null) return;
     const id = node.attrs.sourceId;
-    const original = id !== null && !usedIds.has(id) ? originals[id] : undefined;
+    // 같은 블록을 복제하면 원문은 양쪽에 쓰고 원래의 앞 간격은 한 번만 쓴다.
+    const source = id !== null ? originals[id] : undefined;
+    const original = !usedIds.has(id) ? source : undefined;
     if (original) usedIds.add(id);
-    const raw = node.type === source_block ? node.attrs.raw : original?.node.eq(node) ? original.raw
+    const raw = node.type === source_block ? node.attrs.raw : source?.node.eq(node) ? source.raw
       : serializeBlock(node);
     if (written) output += original && id === previousId + 1 && previousId !== null ? original.gap : '\n\n';
     output += raw;
@@ -133,6 +135,33 @@ function moveBlockSelection(direction, extend = false) {
   };
 }
 
+// 키보드는 블록 선택 범위 또는 커서가 있는 최상위 블록에 적용한다.
+function changeBlocks(action, position = null) {
+  return (state, dispatch, view) => {
+    if (view?.composing) return false;
+    const { doc, selection } = state;
+    const range = position === null && selection instanceof BlockSelection;
+    const from = position ?? blockStart(selection.$from);
+    const to = range ? selection.to : from + doc.nodeAt(from).nodeSize;
+    const blocks = doc.slice(from, to).content;
+    const tr = closeHistory(state.tr);
+    let target = to;
+    if (action === 'duplicate') {
+      tr.insert(to, blocks);
+    } else {
+      const up = action === 'up';
+      const neighbor = up ? doc.resolve(from).nodeBefore : doc.resolve(to).nodeAfter;
+      if (!neighbor) return true;
+      target = from + (up ? -neighbor.nodeSize : neighbor.nodeSize);
+      tr.delete(from, to).insert(target, blocks);
+    }
+    const end = target + blocks.size - blocks.lastChild.nodeSize;
+    tr.setSelection(new BlockSelection(tr.doc, target, end));
+    dispatch(tr.scrollIntoView());
+    return true;
+  };
+}
+
 function deleteBlocks(state, dispatch, view, emptyAllowed = false) {
   const { doc, selection } = state;
   const { $from } = selection;
@@ -163,6 +192,9 @@ function enterBlock(state, dispatch, view) {
 
 const blockKeys = keymap({
   Escape: chooseBlock,
+  'Alt-ArrowUp': changeBlocks('up'),
+  'Alt-ArrowDown': changeBlocks('down'),
+  'Alt-Shift-ArrowDown': changeBlocks('duplicate'),
   ArrowUp: moveBlockSelection(-1),
   ArrowDown: moveBlockSelection(1),
   'Shift-ArrowUp': moveBlockSelection(-1, true),
@@ -210,6 +242,9 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
         <summary aria-label="블록 메뉴">⠿</summary>
         <div class="block-menu">
           <button type="button" data-add-block>아래에 문단 추가</button>
+          <button type="button" data-block-action="up" aria-keyshortcuts="Alt+ArrowUp">위로 이동 <kbd aria-hidden="true">Alt ↑</kbd></button>
+          <button type="button" data-block-action="down" aria-keyshortcuts="Alt+ArrowDown">아래로 이동 <kbd aria-hidden="true">Alt ↓</kbd></button>
+          <button type="button" data-block-action="duplicate" aria-keyshortcuts="Alt+Shift+ArrowDown">블록 복제 <kbd aria-hidden="true">Alt Shift ↓</kbd></button>
           <button type="button" id="remove-block">블록 삭제</button>
         </div>
       </details>
@@ -236,6 +271,9 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
   const editor = host.querySelector('#editor');
   const workspace = editor.parentElement;
   const tools = host.querySelector('#block-tools');
+  const menu = tools.querySelector('details');
+  const up = tools.querySelector('[data-block-action="up"]');
+  const down = tools.querySelector('[data-block-action="down"]');
   let toolPosition = null;
   let hoveredBlock = null;
 
@@ -245,7 +283,10 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
     const node = position < doc.content.size ? view.nodeDOM(position) : null;
     tools.hidden = !node?.getBoundingClientRect;
     toolPosition = tools.hidden ? null : position;
-    if (!tools.hidden) tools.style.top = node.getBoundingClientRect().top - editor.getBoundingClientRect().top + 'px';
+    if (tools.hidden) return;
+    up.disabled = position === 0;
+    down.disabled = position + doc.nodeAt(position).nodeSize === doc.content.size;
+    tools.style.top = node.getBoundingClientRect().top - editor.getBoundingClientRect().top + 'px';
   }
 
   const view = new EditorView(editor, {
@@ -266,6 +307,7 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
   observer.observe(editor);
   const { signal } = events;
   editor.addEventListener('pointermove', event => {
+    if (menu.open || event.pointerType === 'touch') return;
     let block = event.target;
     while (block && block.parentElement !== view.dom) block = block.parentElement;
     if (!block) return;
@@ -273,7 +315,7 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
     updateTools(view);
   }, { signal });
   workspace.addEventListener('pointerleave', () => {
-    if (tools.querySelector('details').open) return;
+    if (menu.open) return;
     hoveredBlock = null;
     updateTools(view);
   }, { signal });
@@ -288,7 +330,7 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
 
   function addAfterBlock() {
     if (toolPosition === null) return;
-    tools.querySelector('details').open = false;
+    menu.open = false;
     insertParagraph(toolPosition + view.state.doc.nodeAt(toolPosition).nodeSize);
   }
 
@@ -323,10 +365,25 @@ export function mountEditor(host, { markdown = '', onPickImage, onPickFile, clic
     view.focus();
   }, { signal });
 
+  document.addEventListener('pointerdown', event => {
+    if (menu.open && !menu.contains(event.target)) menu.open = false;
+  }, { signal });
+  menu.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !menu.open) return;
+    event.preventDefault();
+    menu.open = false;
+    view.focus();
+  }, { signal });
+  tools.querySelectorAll('[data-block-action]').forEach(button => button.addEventListener('click', () => {
+    if (toolPosition === null || view.composing) return;
+    menu.open = false;
+    changeBlocks(button.dataset.blockAction, toolPosition)(view.state, view.dispatch, view);
+    view.focus();
+  }, { signal }));
   tools.querySelectorAll('[data-add-block]').forEach(button => button.addEventListener('click', addAfterBlock, { signal }));
   tools.querySelector('#remove-block').addEventListener('click', () => {
     if (toolPosition === null) return;
-    tools.querySelector('details').open = false;
+    menu.open = false;
     view.dispatch(view.state.tr.setSelection(new BlockSelection(view.state.doc, toolPosition)));
     deleteBlocks(view.state, view.dispatch, view);
     view.focus();
