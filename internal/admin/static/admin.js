@@ -55,8 +55,8 @@
   }
 
   // 서버가 실패해도 화면이 조용히 멈추면 안 된다. 오류는 늘 글자로 보여준다.
-  function api(method, path, body, isForm) {
-    var opts = { method: method, headers: {} };
+  function api(method, path, body, isForm, signal) {
+    var opts = { method: method, headers: {}, signal: signal };
     if (isForm) {
       opts.body = body;
     } else if (body !== undefined) {
@@ -2022,13 +2022,15 @@
     if (!isNew) {
       var reviseInstruction = el("textarea", { class: "ad-input ad-ai-instruction", rows: "3",
         maxlength: "2000", placeholder: "예: 반복을 줄이고 문장을 간결하게 다듬어줘. 사실과 코드는 유지해줘." });
+      var selectionOnly = el("input", { type: "checkbox" });
       var reviseBtn = el("button", { type: "button", class: "ad-btn", text: "AI 수정안 받기",
         onclick: requestRevision });
       var reviseStatus = el("p", { class: "ad-note", role: "status" });
       root.appendChild(el("details", { class: "ad-card ad-ai-edit" }, [
         el("summary", { text: "AI로 기존 글 수정" }),
         el("p", { class: "ad-dim", text:
-          "현재 제목·본문과 수정 요청을 OpenRouter에 보낸다. 제안을 편집기에 적용한 뒤 저장해야 글이 바뀐다." }),
+          "제목과 수정 요청, 본문 전체 또는 선택한 부분을 OpenRouter에 보냅니다. 제안을 적용하고 저장해야 글이 바뀝니다." }),
+        el("label", { class: "ad-ai-scope" }, [selectionOnly, "원문에서 선택한 부분만 수정"]),
         reviseInstruction, reviseBtn, reviseStatus,
       ]));
     }
@@ -2066,6 +2068,21 @@
       }
     }, { signal: events.signal });
 
+    // textarea는 CRLF를 LF 한 글자로 센다. 원문의 선택 바깥 줄바꿈은 그대로 둔다.
+    function selectedRange(markdown) {
+      if (source.hidden || source.selectionStart === source.selectionEnd) return null;
+      var start = source.selectionStart;
+      var end = source.selectionEnd;
+      for (var i = 0; i < end; i++) {
+        if (markdown[i] === "\r" && markdown[i + 1] === "\n") {
+          if (i < start) start++;
+          end++;
+          i++;
+        }
+      }
+      return { start: start, end: end };
+    }
+
     function requestRevision() {
       var instruction = reviseInstruction.value.trim();
       if (!instruction) {
@@ -2076,14 +2093,22 @@
       }
       var sentTitle = titleInput.value;
       var sentBody = getBody();
+      var sentRev = post.rev;
+      var range = selectionOnly.checked ? selectedRange(sentBody) : null;
+      var excerpt = range ? sentBody.slice(range.start, range.end) : sentBody;
+      if (selectionOnly.checked && (!range || !excerpt.trim())) {
+        reviseStatus.className = "ad-note ad-error";
+        reviseStatus.textContent = "원문 편집에서 수정할 부분을 먼저 선택하세요.";
+        return;
+      }
       reviseBtn.disabled = true;
       reviseBtn.textContent = "AI가 수정하는 중… (최대 5분)";
       reviseStatus.className = "ad-note";
       reviseStatus.textContent = "수정안을 기다리는 중…";
       api("POST", "/api/admin/posts/" + encodeURIComponent(post.slug) + "/ai-revise", {
-        rev: post.rev, title: sentTitle, body: sentBody, instruction: instruction,
-      }).then(function (r) {
-        if (stale(mine)) return;
+        rev: sentRev, title: sentTitle, body: excerpt, instruction: instruction,
+      }, false, events.signal).then(function (r) {
+        if (stale(mine) || !doc.isConnected) return;
         reviseBtn.disabled = false;
         reviseBtn.textContent = "AI 수정안 받기";
         if (!r.ok) {
@@ -2091,12 +2116,30 @@
           reviseStatus.textContent = r.data.error || "AI 수정안을 받지 못했다";
           return;
         }
-        if (titleInput.value !== sentTitle || getBody() !== sentBody) {
+        if (saving || post.rev !== sentRev || titleInput.value !== sentTitle || getBody() !== sentBody) {
           reviseStatus.className = "ad-note ad-error";
           reviseStatus.textContent = "AI가 작업하는 동안 편집 내용이 바뀌었다. 현재 내용을 기준으로 다시 요청해라";
           return;
         }
-        showRevision(sentTitle, sentBody, r.data.title, r.data.body);
+        if (typeof r.data.title !== "string" || typeof r.data.body !== "string" || !r.data.body.trim()) {
+          reviseStatus.textContent = "수정안이 비어 있어 적용할 수 없습니다.";
+          return;
+        }
+        var replacement = r.data.body;
+        if (range) {
+          // 줄 전체를 선택해도 다음 문단과 붙지 않게 양끝 줄바꿈을 보존한다.
+          function contentBounds(text) {
+            var start = 0, end = text.length;
+            while (start < end && /[\r\n]/.test(text[start])) start++;
+            while (end > start && /[\r\n]/.test(text[end - 1])) end--;
+            return { start: start, end: end };
+          }
+          var oldBounds = contentBounds(excerpt);
+          var newBounds = contentBounds(replacement);
+          replacement = excerpt.slice(0, oldBounds.start) +
+            replacement.slice(newBounds.start, newBounds.end) + excerpt.slice(oldBounds.end);
+        }
+        showRevision(sentTitle, sentBody, r.data.title, replacement, range, sentRev);
       }).catch(function () {
         if (stale(mine)) return;
         reviseBtn.disabled = false;
@@ -2106,15 +2149,15 @@
       });
     }
 
-    function showRevision(oldTitle, oldBody, newTitle, newBody) {
+    function showRevision(oldTitle, oldBody, newTitle, newBody, range, sentRev) {
       var before = el("textarea", { class: "ad-input ad-ai-review-body", readonly: "readonly" });
-      before.value = "# " + oldTitle + "\n\n" + oldBody;
+      before.value = range ? oldBody.slice(range.start, range.end) : "# " + oldTitle + "\n\n" + oldBody;
       var after = el("textarea", { class: "ad-input ad-ai-review-body", readonly: "readonly" });
-      after.value = "# " + newTitle + "\n\n" + newBody;
+      after.value = range ? newBody : "# " + newTitle + "\n\n" + newBody;
       var cancel = el("button", { type: "button", class: "ad-btn", text: "취소" });
       var apply = el("button", { type: "button", class: "ad-btn primary", text: "편집기에 적용" });
       var dialog = el("dialog", { class: "ad-modal ad-ai-review" }, [
-        el("h2", { text: "AI 수정안 확인" }),
+        el("h2", { text: range ? "선택한 부분의 수정안" : "AI 수정안 확인" }),
         el("p", { class: "ad-dim", text: "적용해도 저장 전까지 글은 바뀌지 않는다." }),
         el("div", { class: "ad-ai-review-grid" }, [
           el("label", {}, [el("span", { text: "현재 내용" }), before]),
@@ -2124,19 +2167,28 @@
       ]);
       cancel.addEventListener("click", function () { dialog.close(); });
       apply.addEventListener("click", function () {
-        if (titleInput.value !== oldTitle || getBody() !== oldBody) {
+        if (saving || !doc.isConnected || post.rev !== sentRev || titleInput.value !== oldTitle || getBody() !== oldBody) {
           reviseStatus.className = "ad-note ad-error";
           reviseStatus.textContent = "편집 내용이 바뀌었다. 현재 내용을 기준으로 다시 요청해라";
           dialog.close();
           return;
         }
-        titleInput.value = newTitle;
-        setBody(newBody);
+        if (range) {
+          setBody(oldBody.slice(0, range.start) + newBody + oldBody.slice(range.end));
+        } else {
+          titleInput.value = newTitle;
+          setBody(newBody);
+        }
         reviseStatus.className = "ad-note";
         reviseStatus.textContent = "AI 제안을 편집기에 적용했다. 확인한 뒤 저장해라";
         dialog.close();
       });
-      dialog.addEventListener("close", function () { dialog.remove(); });
+      function dismiss() { dialog.close(); }
+      events.signal.addEventListener("abort", dismiss, { once: true });
+      dialog.addEventListener("close", function () {
+        events.signal.removeEventListener("abort", dismiss);
+        dialog.remove();
+      });
       document.body.appendChild(dialog);
       dialog.showModal();
       cancel.focus();
