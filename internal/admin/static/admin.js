@@ -1560,8 +1560,11 @@
   function loadCategories() {
     if (cats) return Promise.resolve(cats);
     return api("GET", "/api/admin/categories").then(function (r) {
-      cats = r.ok ? (r.data.categories || []) : [];
+      if (!r.ok || !Array.isArray(r.data.categories)) return null;
+      cats = r.data.categories;
       return cats;
+    }).catch(function () {
+      return null;
     });
   }
 
@@ -1659,10 +1662,19 @@
     // 바로 못 쓴다.
     var catList = (categories || []).slice();
     var catSelect = el("select", { class: "ad-input", id: "ad-category" });
+    var missingCategory = post.categoryId != null && !catList.some(function (c) {
+      return c.id === post.categoryId;
+    });
 
     function drawCatOptions() {
       clear(catSelect);
       catSelect.appendChild(el("option", { value: "", text: "— 분류 없음 —" }));
+      if (missingCategory) {
+        var missing = el("option", { value: String(post.categoryId),
+          text: "현재 분류 (ID " + post.categoryId + ", 목록에서 확인할 수 없음)" });
+        missing.selected = true;
+        catSelect.appendChild(missing);
+      }
       catList.forEach(function (c) {
         var o = el("option", { value: String(c.id), text: c.path });
         if (post.categoryId === c.id) o.selected = true;
@@ -1912,6 +1924,14 @@
       ]));
     }
 
+    if (categories === null || missingCategory) {
+      root.appendChild(el("p", { class: "ad-warn ad-warn-inline", role: "status",
+        text: categories === null
+          ? "분류 목록을 불러오지 못했다. 기존 분류는 유지되며, 다른 분류를 고르려면 다시 열어라."
+          : "현재 분류가 목록에 없다. 다른 분류를 고르지 않으면 기존 분류를 유지한다.",
+      }));
+    }
+
     root.appendChild(el("div", { class: "ad-fields" }, [
       el("label", { class: "ad-field wide" }, [el("span", { text: "제목" }), titleInput]),
       el("label", { class: "ad-field" }, [el("span", { text: "공개 범위" }), visSelect]),
@@ -2109,7 +2129,7 @@
         if (saved.status !== "draft") {
           post = saved;
           history.replaceState({}, "", "/admin/edit/" + encodeURIComponent(saved.slug));
-          renderEditor(saved, false, catList, msg);
+          renderEditor(saved, false, categories === null ? null : catList, msg);
           if (saved.visibility === "public") {
             notify("글 배포에 성공했다. 공개 화면에서 결과를 확인할 수 있다.", "ok",
               { href: "/p/" + encodeURIComponent(saved.slug), text: "화면으로 가보기" });
@@ -2124,7 +2144,7 @@
           // 같이 넘긴다.
           post = saved;
           history.replaceState({}, "", "/admin/edit/" + encodeURIComponent(saved.slug));
-          renderEditor(saved, false, catList, msg);
+          renderEditor(saved, false, categories === null ? null : catList, msg);
           notify(msg);
           return;
         }
