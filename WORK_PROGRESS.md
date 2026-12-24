@@ -36,3 +36,7 @@ CGO_ENABLED=0 go build -o /tmp/blog-check ./cmd/blog
 node scripts/admin-browser.cjs /tmp/blog-check
 git diff --check 2d6cff7...HEAD
 ```
+
+## 화면 자료
+
+임시 예시 글로 촬영한 375px 화면이다. [공개 글](docs/review/public.png) · [블록 메뉴](docs/review/blocks.png) · [원문 편집](docs/review/source.png) · [AI 선택 검토](docs/review/selection.png).
