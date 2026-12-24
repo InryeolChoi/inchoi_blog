@@ -1,0 +1,55 @@
+# 매일 버킷의 최신 백업으로 블로그를 되살려 본다. **실패하면 GitHub가 메일을 보낸다.**
+# 무엇을 보는지는 deploy/verify-backup.sh에 있다.
+#
+# 저장소가 60일 동안 조용하면 GitHub가 예약 실행을 끈다(끄기 전에 메일이 온다).
+# 그때는 Actions 탭에서 다시 켠다.
+name: verify-backup
+
+on:
+  schedule:
+    # 서버 백업은 UTC 03:20~03:35에 뜬다(deploy/blog-backup.timer).
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: 일부러 실패시켜 메일이 오는지 본다
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 실패 알림 연습
+        if: ${{ inputs.drill }}
+        run: |
+          echo "알림 연습이다. 백업에는 문제가 없다." >&2
+          exit 1
+
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 빌드
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/blog" ./cmd/blog
+
+      # 배포와 같은 계정이다. 버킷에는 읽기 권한만 있다.
+      - uses: google-github-actions/auth@v3.0.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v3.0.1
+
+      - name: 되살려 본다
+        run: |
+          GCS_TOKEN=$(gcloud auth print-access-token)
+          echo "::add-mask::$GCS_TOKEN"
+          export GCS_TOKEN
+          ./deploy/verify-backup.sh "$RUNNER_TEMP/blog"

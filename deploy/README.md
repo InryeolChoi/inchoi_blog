@@ -178,6 +178,7 @@ gcloud compute ssh playground --zone=us-west1-a --project=statcode \
 ```sh
 gcloud compute scp deploy/setup-backup.sh deploy/backup-db.sh \
   deploy/blog-backup.service deploy/blog-backup.timer \
+  deploy/backup-offsite.sh deploy/blog-offsite.service \
   playground:/tmp/ --zone=us-west1-a --project=statcode --tunnel-through-iap
 
 gcloud compute ssh playground --zone=us-west1-a --project=statcode \
@@ -198,13 +199,24 @@ gcloud compute ssh playground --zone=us-west1-a --project=statcode \
 - 지우는 것은 **새 백업이 성공한 뒤에만** 한다.
 - `sqlite3`을 여기서 깐다. 백업에도 쓰고 진단에도 쓴다.
 
-**첨부 파일(`/var/lib/blog/files`)은 이 백업에 없다.** `deploy/fetch-db.sh`를 돌릴 때
-맥의 `backups/files/`로 새 것만 내려받는다.
+**백업이 끝나면 버킷으로도 복사된다** (`blog-offsite.service`, `deploy/backup-offsite.sh`).
+`gs://statcode-blog-backup`의 `db/`에 DB 백업이, `files/`에 첨부 파일이 있다. 없는 것만 올린다.
 
-**7벌은 인스턴스 안에만 있다.** 디스크가 통째로 날아가면 같이 날아간다.
-**기계 밖으로 꺼내는 것은 `deploy/fetch-db.sh`다** (아래 §2). 자동으로
-버킷에 올리는 길도 있지만(GCS + 서비스 계정), 지금은 사람이 내려받는 것으로
-둔다 — 쓰는 사람이 하나고, 내려받은 것이 곧 로컬 작업본이라 어차피 필요하다.
+- 버킷은 비공개이고 서버와 같은 us-west1이다. DB 백업은 30일 뒤 지워지고 첨부는 계속 남는다.
+- **서버 계정은 새로 쓰고 읽기만 한다.** 덮거나 지우는 권한이 없어서 서버가 뚫려도 백업은 남는다.
+  프로젝트 소유자만 지울 수 있고, 지운 것도 7일 동안은 되살릴 수 있다.
+- 서버 인스턴스에 `storage-rw` 범위가 있어야 한다. 새로 만들면 켜기 전에 준다:
+  `gcloud compute instances set-service-account playground --scopes=…,storage-rw`
+- 되살릴 때는 콘솔의 Cloud Storage에서 `db/`의 최신 파일을 받아 `gunzip`하고,
+  `files/`는 통째로 `/var/lib/blog/files`에 넣는다. 소유자는 `blog:blog`다.
+- **매일 되살려 본다** (`.github/workflows/verify-backup.yml`, `deploy/verify-backup.sh`).
+  GitHub Actions가 최신 백업을 받아 무결성·첨부를 보고 블로그를 띄운다. 최신 백업이 48시간보다
+  오래됐거나 하나라도 안 되면 실패하고 GitHub가 메일을 보낸다. 서버 밖에서 도므로 서버가
+  죽은 것도 안다. 알림이 오는지는 Actions 탭에서 `drill`을 켜고 돌려 확인한다.
+- 이 검사를 위해 `blog-deployer`에 이 버킷의 `roles/storage.objectViewer`만 줬다.
+- 서버 쪽 원인은 `systemctl --failed`와 `journalctl -u blog-offsite`에서 본다.
+
+맥으로 내려받는 것은 `deploy/fetch-db.sh`다 (아래 §2). 로컬 작업본이 필요할 때 쓴다.
 
 ---
 
@@ -345,8 +357,4 @@ journal에 남는다. 사람이 할 일은 없지만, 도메인을 옮기거나 
 - **방화벽 정리.** `default-allow-ssh`(22, 0.0.0.0/0)가 남아 있다. IAP SSH가
   있으니 닫아도 되지만, 닫으면 `--tunnel-through-iap` 말고는 들어갈 길이
   없어진다. 익숙해지면 지운다.
-- **백업을 기계 밖으로 자동으로 꺼내기.** 지금은 인스턴스 안에 7벌이 있고,
-  밖으로 나가는 것은 사람이 `deploy/fetch-db.sh`를 돌릴 때뿐이다. 디스크가
-  통째로 날아가면 그 사이 것은 같이 날아간다. GCS 버킷에 올리려면 서비스
-  계정과 수명주기 규칙을 먼저 정해야 한다.
 - robots.txt와 sitemap.xml은 구현되어 있다. 기능 후속 작업은 [운영 문서](../docs/operations.md)의 남은 작업을 참고한다.

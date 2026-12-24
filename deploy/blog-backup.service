@@ -7,6 +7,8 @@ Description=blog.db 백업 (VACUUM INTO + gzip)
 Documentation=file:///opt/blog/backup-db.sh
 # **blog가 떠 있지 않아도 돈다.** 백업은 서버와 무관하게 파일만 보면 된다.
 # 오히려 서버가 죽어 있을 때야말로 백업이 있어야 하는 상황이다.
+# 뜬 백업과 첨부 파일을 기계 밖으로 복사한다.
+OnSuccess=blog-offsite.service
 
 [Service]
 Type=oneshot
