@@ -72,17 +72,18 @@ func (s *Server) handleRevisePost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "AI 수정 요청을 시작하지 못했다")
 		return
 	}
-	result, err := completeOpenRouter(r.Context(), s.openRouter, model, revisePrompt,
-		"수정 요청:\n"+req.Instruction+"\n\n기존 제목: "+req.Title+"\n\n기존 본문:\n"+req.Body, nil)
+	title, body, err := generateArticle(r.Context(), s.openRouter, model, revisePrompt, articleInput{
+		Instruction: req.Instruction,
+		Reference:   articleReference{Title: req.Title, Body: req.Body},
+	}, nil)
 	if err != nil {
 		writeGenerateErr(w, r, err)
 		return
 	}
-	title, body := splitDraftTitle(result)
 	if title == "" {
 		title = req.Title
 	}
-	if strings.TrimSpace(body) == "" || len([]rune(title)) > titleMaxLen || len(body) > saveMaxBytes {
+	if len([]rune(title)) > titleMaxLen || len(body) > saveMaxBytes {
 		writeErr(w, http.StatusBadGateway, "AI가 저장 가능한 수정안을 돌려주지 않았다")
 		return
 	}
