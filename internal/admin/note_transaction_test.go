@@ -67,3 +67,31 @@ func TestDraftSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// 다시 생성할 때도 앞서 만든 글은 보존하고 연결만 바꾼다.
+func TestRegenerateNoteKeepsFirstDraft(t *testing.T) {
+	s := &store{db: testDB(t)}
+	now := time.Now().UTC()
+	note, err := s.createNote("memo", "original", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generate := func(title string) *PostDetail {
+		fakeOpenRouter(t, "# "+title+"\n\ntext")
+		p, err := s.generateNoteDraft(context.Background(), OpenRouterConfig{APIKey: testKey}, note.ID, now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := generate("First draft")
+	second := generate("Second draft")
+	got, err := s.noteByID(note.ID)
+	if err != nil || got == nil || got.GeneratedSlug == nil || *got.GeneratedSlug != second.Slug {
+		t.Fatalf("note=%+v err=%v", got, err)
+	}
+	old, err := s.postBySlug(first.Slug)
+	if err != nil || old == nil || old.ID != first.ID || old.Body != first.Body || old.ID == second.ID {
+		t.Fatalf("old=%+v err=%v", old, err)
+	}
+}
