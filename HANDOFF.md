@@ -1,10 +1,10 @@
 # Blog Modernization 인수인계
 
-[상위 이슈 #5](https://github.com/InryeolChoi/inchoi_blog/issues/5)와 [검증·PR 표](WORK_PROGRESS.md)를 함께 본다. 1차 통합 [#32](https://github.com/InryeolChoi/inchoi_blog/pull/32)는 main의 09b7ab7이다. 운영 배포는 생략했다. 공개 URL과 배포 기록만 확인했고 운영 DB와 서버는 변경하지 않았다.
+[상위 이슈 #5](https://github.com/InryeolChoi/inchoi_blog/issues/5)와 [검증·PR 표](WORK_PROGRESS.md)를 함께 본다. [통합 PR #37](https://github.com/InryeolChoi/inchoi_blog/pull/37)은 #32, #35와 #36을 포함해 9ac1e9f로 배포됐다.
 
 ## 재개 위치
 
-- 후속 통합은 `test/issue-33-34-navigation`의 2a6e379에서 검증했다. /tmp/blog-nav-integration에 #35와 #36이 모두 들어 있다. 통합 PR을 병합할 경우 원본 커밋을 보존하는 merge commit을 사용하고 개별 PR을 중복 적용하지 않는다.
+- [#38](https://github.com/InryeolChoi/inchoi_blog/issues/38) 작업 트리는 /tmp/blog-m38, 브랜치는 fix/issue-38-linux-root다. 대표 분류는 리눅스 & 쉘이다. Codex가 tdd로 통합 방향을 수정했고 Sol의 code-review에서 발견한 별칭의 상대 링크 기준을 보완했다. slug는 001에서 고유하므로 동일 slug 분류는 공존할 수 없다. 이전 301 캐시가 있어도 순환하지 않도록 옛 주소에서 직접 렌더링한다.
 - #33은 Astra 구현·Sol 리뷰, #34는 Codex 구현·Terra 리뷰다. tdd로 기존 동작의 실패를 확인하고 code-review로 절 번호 파싱과 분류 삭제 경고를 보강했다. 분류 통합은 경로 조회 규칙이다. 원본을 옮기거나 네트워크 글 번호를 맞추려고 초안을 공개하지 않는다.
 - 로컬은 /tmp/blog-m번호와 /tmp/blog-integration이다. 임시 경로는 재부팅 뒤 사라질 수 있다. git worktree list와 git status -sb부터 확인한다. 경로가 없으면 git fetch origin 후 해당 원격 브랜치의 새 작업 트리를 만든다. 미커밋 변경을 지우거나 기존 브랜치를 강제로 이동하지 않는다.
 - 첫 확인은 실제 글을 수정하지 않고 임시 DB에 합성 글을 만들어 원문과 블록을 오가는 것이다. macOS에서는 Alt가 Option이다. Alt+위/아래로 이동, Alt+Shift+아래로 복제한다. 원문을 바꾸고 블록 모드로 돌아가면 블록 실행 취소 이력이 새로 시작한다. 원문 파일은 본문만 포함하고 기존 raw HTML을 허용하므로 신뢰하는 파일만 사용한다.
@@ -28,7 +28,7 @@
 1. [#15](https://github.com/InryeolChoi/inchoi_blog/issues/15)에서 편집 이탈 경고, 복구와 이전 버전 보존을 다룬다. 계정·기기별 보존 범위를 합의하기 전에는 민감한 초안을 브라우저에 영구 저장하지 않는다. 복원은 최신 rev를 확인한 다음 새 저장으로 처리한다.
 2. [#12](https://github.com/InryeolChoi/inchoi_blog/issues/12)는 메모·대상 독자·목표 → 작성자가 선택한 기존 글과 출처 → 목차 승인 → 초안 → 사실과 경험 검토 → 범위별 수정 → 작성자 승인 순으로 확장한다. 확인되지 않은 주장은 검토 항목에 남긴다. 현재는 원문 비교이고 줄 단위 diff, 작업 재개, 검색 도구, 근거와 토큰별 비용 기록은 남았다. 스타일 자료 공유 범위와 호출 예산은 작성자가 정한다.
 3. [#13](https://github.com/InryeolChoi/inchoi_blog/issues/13)은 공유 첨부 권한·고아 보고·복원 표본 비용, [#14](https://github.com/InryeolChoi/inchoi_blog/issues/14)는 크기·정렬·캡션·PDF·재시도와 격리, [#16](https://github.com/InryeolChoi/inchoi_blog/issues/16)은 검색과 분류다. 전용 드래그 핸들, 실기기와 긴 문서 성능도 미검증이다.
-4. main push는 자동 배포를 시작한다. 배포 승인 전에는 병합하지 않는다. 승인 후 [운영 원칙](docs/operations.md)과 [배포 절차](deploy/README.md)에 따라 백업·복원 검사 상태를 확인하고 바이너리만 배포한다. 추가 SQL은 없다. 문제 시 해당 PR을 역순 revert하고 다시 배포한다. 이전 바이너리를 자동 보관하지 않는다. DB 업로드로 되돌리지 않는다.
+4. main push는 자동 배포를 시작한다. 이번 분류 수정은 검증 후 병합과 배포가 승인됐다. [운영 원칙](docs/operations.md)과 [배포 절차](deploy/README.md)에 따라 백업·복원 검사 상태를 확인하고 바이너리만 배포한다. 추가 SQL은 없다. 문제 시 해당 PR을 역순 revert하고 다시 배포한다. 이전 바이너리를 자동 보관하지 않는다. DB 업로드로 되돌리지 않는다.
 
 ## 사용한 스킬과 역할
 

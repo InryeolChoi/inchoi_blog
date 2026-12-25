@@ -13,7 +13,7 @@ func TestDevTooling(t *testing.T) {
  (1,NULL,'개발','dev',NULL),(2,1,'tooling','tooling','소프트스킬'),(3,1,'리눅스 & 쉘','리눅스-쉘','리눅스 & 쉘'),
  (4,3,'CLI','cli','CLI'),(5,2,'클라우드','cloud','클라우드')`)
 	exec(`INSERT INTO posts(id,category_id,title,slug,body,created_at,updated_at,source,status,visibility) VALUES
- (1,2,'Git','git','Git 안내',datetime('now'),datetime('now'),'native','published','public'),
+ (1,2,'Git','git','Git 안내 [옆 글](sibling)',datetime('now'),datetime('now'),'native','published','public'),
  (2,3,'Linux','linux','Linux 안내',datetime('now'),datetime('now'),'native','unlisted','public'),
  (3,4,'Vim','vim','vim',datetime('now'),datetime('now'),'native','published','public'),
  (4,5,'Cloud','cloud','cloud',datetime('now'),datetime('now'),'native','published','public'),
@@ -21,36 +21,54 @@ func TestDevTooling(t *testing.T) {
  (6,4,'Draft','draft','draft',datetime('now'),datetime('now'),'native','draft','public')`)
 	exec("UPDATE categories SET cover_post_id=id-1 WHERE id IN (2,3)")
 	h := handlerFor(t, db)
-	linux := url.PathEscape("리눅스-쉘")
+	root := "/dev/" + url.PathEscape("리눅스-쉘")
 	page := get(t, h, "/dev").Body.String()
-	if main := mainOf(t, page); strings.Count(main, `class="deck-card"`) != 1 || !strings.Contains(main, `href="/dev/tooling"`) || !strings.Contains(main, `data-count="4"`) {
-		t.Error("통합 카드와 공개 글 수 확인 실패")
+	main := mainOf(t, page)
+	if strings.Count(main, `class="deck-card"`) != 1 || !strings.Contains(main, `href="`+root+`"`) || !strings.Contains(main, `data-count="4"`) || !strings.Contains(main, "리눅스 &amp; 쉘") {
+		t.Error("리눅스 & 쉘 카드와 공개 글 수 확인 실패")
 	}
-	for _, part := range []string{sideOf(t, page), mainOf(t, get(t, h, "/dev/tooling").Body.String())} {
-		for _, slug := range []string{"cli", linux, "cloud"} {
-			if !strings.Contains(strings.ToLower(part), `href="/dev/tooling/`+strings.ToLower(slug)+`"`) {
+	for _, part := range []string{sideOf(t, page), mainOf(t, get(t, h, root).Body.String())} {
+		for _, slug := range []string{"cli", "tooling", "cloud"} {
+			if !strings.Contains(part, `href="`+root+"/"+slug+`"`) {
 				t.Errorf("통합 경로 누락: %s", slug)
 			}
 		}
 	}
-	for path, content := range map[string]string{"/dev/tooling": "Git 안내", "/dev/tooling/" + linux: "Linux 안내", "/dev/tooling/cli": "Vim", "/p/vim": "/dev/tooling/cli"} {
+	for path, content := range map[string]string{root: "Linux 안내", root + "/tooling": "Git 안내", root + "/cli": "Vim", root + "/cloud": "Cloud", "/p/vim": root + "/cli", "/p/git": root + "/tooling"} {
 		rec := get(t, h, path)
 		if rec.Code != 200 || !strings.Contains(mainOf(t, rec.Body.String()), content) {
 			t.Errorf("%s: %d, %q 누락", path, rec.Code, content)
 		}
 	}
-	for old, newPath := range map[string]string{linux: linux, linux + "/cli": "cli"} {
-		rec := get(t, h, "/dev/"+old+"?ref=test")
-		if rec.Code != 301 || rec.Header().Get("Location") != "/dev/tooling/"+newPath+"?ref=test" {
-			t.Errorf("옛 주소 %s: %d %s", old, rec.Code, rec.Header().Get("Location"))
+	// 이전 버전의 301을 브라우저가 기억하고 있으면 여기서 다시 돌려보낼 수 없다.
+	for old, canonical := range map[string]string{"/dev/tooling": root + "/tooling", "/dev/tooling/" + url.PathEscape("리눅스-쉘"): root, "/dev/tooling/cli": root + "/cli", "/dev/tooling/cloud": root + "/cloud"} {
+		rec := get(t, h, old+"?ref=test")
+		if !strings.Contains(rec.Body.String(), `<base href="`+canonical+`">`) {
+			t.Errorf("옛 주소 %s에서 본문 상대 링크의 기준 경로 누락", old)
+		}
+		if rec.Code != 200 || rec.Header().Get("Link") != "<"+canonical+`>; rel="canonical"` || mainOf(t, rec.Body.String()) != mainOf(t, get(t, h, canonical).Body.String()) {
+			t.Errorf("옛 주소 %s: %d %s", old, rec.Code, rec.Header().Get("Link"))
 		}
 	}
-	if rec := get(t, h, "/dev/"+linux+"/cloud"); rec.Code != 404 {
-		t.Error("기존에 없던 주소도 리디렉션됨")
+	for _, bad := range []string{"/dev/tooling/missing", "/dev/tooling/tooling", root + "/리눅스-쉘"} {
+		if rec := get(t, h, bad); rec.Code != 404 {
+			t.Errorf("없는 주소 %s: %d", bad, rec.Code)
+		}
 	}
 	sitemap := get(t, h, "/sitemap.xml").Body.String()
-	if !strings.Contains(sitemap, "/dev/tooling/cli") || strings.Contains(sitemap, "/dev/"+linux) || strings.Contains(sitemap, "/p/secret") || strings.Contains(sitemap, "/p/draft") {
+	if !strings.Contains(sitemap, root+"/tooling") || !strings.Contains(sitemap, root+"/cloud") || strings.Contains(sitemap, "/dev/tooling") || strings.Contains(sitemap, "/p/secret") || strings.Contains(sitemap, "/p/draft") {
 		t.Error("사이트맵 확인 실패")
+	}
+}
+
+func TestToolingWithoutLinux(t *testing.T) {
+	db := testDB(t)
+	execer(t, db)(`INSERT INTO categories(id,parent_id,name,slug) VALUES (1,NULL,'개발','dev'),(2,1,'tooling','tooling'),(3,2,'cloud','cloud')`)
+	h := handlerFor(t, db)
+	for _, path := range []string{"/dev/tooling", "/dev/tooling/cloud"} {
+		if rec := get(t, h, path); rec.Code != 200 || rec.Header().Get("Link") != "" {
+			t.Errorf("%s: %d", path, rec.Code)
+		}
 	}
 }
 

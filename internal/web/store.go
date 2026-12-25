@@ -1218,19 +1218,22 @@ func (s *store) SitemapEntries() ([]SitemapEntry, error) {
 	return out, crows.Err()
 }
 
-// legacyLinuxPath는 통합 전 실제로 존재했던 경로만 옮긴다.
-// 예컨대 tooling의 기존 자식은 Linux 아래에서 열리던 주소가 아니다.
-func (s *store) legacyLinuxPath(child string) (string, error) {
-	var exists bool
-	err := s.db.QueryRow(db.NavigationCTE+`
-		SELECT EXISTS (SELECT 1 FROM dev_tools d WHERE ? = '' OR EXISTS (
-			SELECT 1 FROM categories c WHERE c.parent_id = d.linux_id AND c.slug = ?
-		))`, child, child).Scan(&exists)
-	if err != nil || !exists {
-		return "", err
+// toolingAlias는 두 분류가 통합된 경우에만 옛 주소의 경로를 돌려준다.
+// 실제 하위 분류 존재 여부와 공개 범위는 일반 분류 요청과 똑같이 확인한다.
+func (s *store) toolingAlias(child string) ([]string, error) {
+	var merged bool
+	if err := s.db.QueryRow(db.NavigationCTE + `SELECT EXISTS (SELECT 1 FROM dev_tools)`).Scan(&merged); err != nil || !merged {
+		return nil, err
 	}
-	if child == "" {
-		child = "리눅스-쉘"
+	root := []string{"dev", "리눅스-쉘"}
+	switch child {
+	case "":
+		return append(root, "tooling"), nil
+	case "리눅스-쉘":
+		return root, nil
+	case "tooling":
+		return nil, nil // /dev/tooling/tooling은 원래 없던 주소다.
+	default:
+		return append(root, child), nil
 	}
-	return "/dev/tooling/" + url.PathEscape(child), nil
 }

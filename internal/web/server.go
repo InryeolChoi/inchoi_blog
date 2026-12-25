@@ -175,6 +175,7 @@ type pageData struct {
 	Trail []Crumb
 	// BasePath는 현재 카테고리의 경로다. 하위 링크를 이 뒤에 붙인다.
 	BasePath   string
+	Alias      bool // 옛 주소의 상대 링크도 BasePath를 기준으로 해석한다.
 	Categories []Category
 	Posts      []PostSummary
 	// PostTree는 노션 경로에 남아 있던 층으로 다시 묶은 글 목록이다
@@ -488,18 +489,17 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	st := s.viewFor(r)
-	if r.PathValue("l1") == "dev" && r.PathValue("l2") == "리눅스-쉘" {
-		target, err := st.legacyLinuxPath(r.PathValue("l3"))
+	// 구버전이 리눅스 주소를 tooling으로 301 이동했다. 캐시된 이동과
+	// 순환하지 않도록 옛 주소에서도 새 경로의 내용을 직접 렌더링한다.
+	alias := false
+	if r.PathValue("l1") == "dev" && r.PathValue("l2") == "tooling" {
+		target, err := st.toolingAlias(r.PathValue("l3"))
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if target != "" {
-			if r.URL.RawQuery != "" {
-				target += "?" + r.URL.RawQuery
-			}
-			http.Redirect(w, r, target, http.StatusMovedPermanently)
-			return
+		if target != nil {
+			slugs, alias = target, true
 		}
 	}
 	var trail []Category
@@ -566,6 +566,9 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if alias {
+		w.Header().Add("Link", "<"+basePath+`>; rel="canonical"`)
+	}
 	// 평평하게 쏟아지는 목록은 노션 경로에 남은 층으로 다시 묶는다. 근거가
 	// 없으면 nil이라 예전 목록 그대로다 — pathtree.go 참고.
 	s.render(w, r, "category.html", pageData{
@@ -574,6 +577,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		Bundles:    bundlesFor(current.Slug, children, posts, basePath),
 		Trail:      crumbList,
 		BasePath:   basePath,
+		Alias:      alias,
 		Categories: children,
 		Posts:      posts,
 		PostTree:   pathTree(current, posts),

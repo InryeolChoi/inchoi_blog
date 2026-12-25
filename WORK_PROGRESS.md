@@ -24,12 +24,9 @@
 |[#33](https://github.com/InryeolChoi/inchoi_blog/issues/33)|[#35](https://github.com/InryeolChoi/inchoi_blog/pull/35)|fix/issue-33-network-order · 0d83809|장·절과 상태 코드 순서, 형제 순서, 비공개 제외|
 |[#34](https://github.com/InryeolChoi/inchoi_blog/issues/34)|[#36](https://github.com/InryeolChoi/inchoi_blog/pull/36)|feat/issue-34-tooling · 36d9735|tooling 통합 경로, 표지·글 수, 옛 주소, Admin 삭제 경고|
 
-두 브랜치는 독립적이다. 통합 커밋 2a6e379에서 전체 Go 테스트, vet, CGO 비활성 빌드와 Chromium Admin 16건이 통과했다.
-2026-12-24 백업에서 VACUUM INTO로 만든 임시 사본으로 375·1280px 라이트·다크 공개 화면을 확인했다.
-개발 카드와 tooling 하위 링크 5개, 301 네 경로와 쿼리, 네트워크 3개 분류의 번호순, inline-edit.js의 404를 확인했다.
-이론 8장은 사본에서 draft이며 소켓 6번으로 시작하는 글은 사본의 해당 분류에 없었다.
-운영에서는 마지막 성공 배포가 2d6cff7이며 같은 JS가 200으로 응답했다. 배포 후 재확인이 필요하다.
-추가 SQL 마이그레이션은 없다. 이전 바이너리로 복귀하면 새 하위 경로와 301 캐시를 점검한다.
+[통합 PR #37](https://github.com/InryeolChoi/inchoi_blog/pull/37)은 9ac1e9f로 [배포](https://github.com/InryeolChoi/inchoi_blog/actions/runs/51703267698)됐다. 공개 편집기 제거와 네트워크 세 갈래의 번호순을 운영에서 확인했다.
+
+[#38](https://github.com/InryeolChoi/inchoi_blog/issues/38)의 fix/issue-38-linux-root에서 분류 방향을 바로잡았다. 2026-12-24 백업의 격리 사본에서 375·1280px 라이트·다크로 리눅스 & 쉘 카드와 본문 세 목록, tooling·클라우드 링크, 이전 주소의 상대 링크 기준을 확인했다. 마이그레이션은 없다. 이전 바이너리로 돌아가면 tooling이 다시 상위에 나타난다.
 
 ## 실제 검증
 

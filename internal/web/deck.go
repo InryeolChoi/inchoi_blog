@@ -286,14 +286,14 @@ var cardArtBySlug = map[string]cardArt{
 		</svg>`),
 	},
 	"리눅스-쉘": {
-		Blurb: "명령줄에서 하는 일. 스크립트와 시스템 관리.",
+		Blurb: "명령줄과 쉘 스크립트, 리눅스 시스템 관리부터 Git과 클라우드까지.",
 		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
 			<rect x="7" y="10" width="34" height="28" rx="3"/>
 			<path d="M14 20l6 5-6 5"/><path d="M24 30h10"/>
 		</svg>`),
 	},
 	"tooling": {
-		Blurb: "리눅스와 쉘, Git, 클라우드 환경을 다루는 개발 도구 모음.",
+		Blurb: "Git과 개발 도구. 코드 밖에서 손이 가는 것들.",
 		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
 			<path d="M31 9a9 9 0 0 0-11 11L9 31a3.5 3.5 0 0 0 5 5l11-11A9 9 0 0 0 36 14l-5 5-4-4 5-5z"/>
 		</svg>`),
