@@ -15,7 +15,21 @@
 |[#21](https://github.com/InryeolChoi/inchoi_blog/issues/21)|[#28](https://github.com/InryeolChoi/inchoi_blog/pull/28)|feat/issue-21-ai-selection|원문에서 선택한 부분만 AI 수정 요청|
 |[#29](https://github.com/InryeolChoi/inchoi_blog/issues/29)|[#30](https://github.com/InryeolChoi/inchoi_blog/pull/30)|test/issue-29-browser|임시 서버 브라우저 검사|
 
-최종 병합 단위는 test/issue-5-integration에서 main으로 보내는 통합 PR이다. #27은 #18, #28은 #24를 기반으로 작성했다. 통합 PR에 원본 커밋을 모두 포함해 선행 관계를 유지했다. #30 검사는 전체 기능을 포함한 바이너리에서 실행한다. 이번 병합만 자동 배포를 생략하며 이후 main 푸시는 기존대로 배포를 시작한다.
+1차 통합 [#32](https://github.com/InryeolChoi/inchoi_blog/pull/32)는 09b7ab7로 main에 병합됐다. #27은 #18, #28은 #24를 기반으로 작성했다. 통합 PR에 원본 커밋을 모두 포함해 선행 관계를 유지했다. #30 검사는 전체 기능을 포함한 바이너리에서 실행한다. 1차 병합은 자동 배포를 생략했다. 이후 main 푸시는 기존대로 배포를 시작한다.
+
+## 후속 분류 수정
+
+|이슈|PR|브랜치와 커밋|검증한 변경|
+|---|---|---|---|
+|[#33](https://github.com/InryeolChoi/inchoi_blog/issues/33)|[#35](https://github.com/InryeolChoi/inchoi_blog/pull/35)|fix/issue-33-network-order · 0d83809|장·절과 상태 코드 순서, 형제 순서, 비공개 제외|
+|[#34](https://github.com/InryeolChoi/inchoi_blog/issues/34)|[#36](https://github.com/InryeolChoi/inchoi_blog/pull/36)|feat/issue-34-tooling · 36d9735|tooling 통합 경로, 표지·글 수, 옛 주소, Admin 삭제 경고|
+
+두 브랜치는 독립적이다. 통합 커밋 2a6e379에서 전체 Go 테스트, vet, CGO 비활성 빌드와 Chromium Admin 16건이 통과했다.
+2026-12-24 백업에서 VACUUM INTO로 만든 임시 사본으로 375·1280px 라이트·다크 공개 화면을 확인했다.
+개발 카드와 tooling 하위 링크 5개, 301 네 경로와 쿼리, 네트워크 3개 분류의 번호순, inline-edit.js의 404를 확인했다.
+이론 8장은 사본에서 draft이며 소켓 6번으로 시작하는 글은 사본의 해당 분류에 없었다.
+운영에서는 마지막 성공 배포가 2d6cff7이며 같은 JS가 200으로 응답했다. 배포 후 재확인이 필요하다.
+추가 SQL 마이그레이션은 없다. 이전 바이너리로 복귀하면 새 하위 경로와 301 캐시를 점검한다.
 
 ## 실제 검증
 
