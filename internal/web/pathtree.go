@@ -127,7 +127,7 @@ func pathTree(cat Category, posts []PostSummary) []PostNode {
 	for _, it := range items {
 		root.at(it.rest).posts = append(root.at(it.rest).posts, it.post)
 	}
-	out := root.build()
+	out := root.build(posts[0].network)
 
 	// ④ 층이 목록을 절반 이하로 줄이지 못하면 안 쓴다. 45편짜리 백준 목록처럼
 	//    노션에서도 원래 평평했던 곳이 여기서 걸러진다 — 묶을 것이 없으면
@@ -193,11 +193,11 @@ func (n *pathNode) at(rest []string) *pathNode {
 //
 // 자식 마디 이름과 **제목이 같은 글**이 이 마디에 놓여 있으면 그 글이 곧
 // 그 마디다. 안 그러면 posts에 행이 없는 노션 데이터베이스라 이름표로 남는다.
-func (n *pathNode) build() []PostNode {
+func (n *pathNode) build(network bool) []PostNode {
 	used := make([]bool, len(n.posts))
 	out := make([]PostNode, 0, len(n.order)+len(n.posts))
 	for _, name := range n.order {
-		node := PostNode{Label: name, Children: n.kids[name].build()}
+		node := PostNode{Label: name, Children: n.kids[name].build(network)}
 		for i, p := range n.posts {
 			if !used[i] && p.Title == name {
 				used[i] = true
@@ -213,15 +213,15 @@ func (n *pathNode) build() []PostNode {
 			out = append(out, PostNode{Post: p})
 		}
 	}
-	sortNodes(out)
+	sortNodes(out, network)
 	return out
 }
 
-// sortNodes는 글 목록과 같은 최신순을 적용한다. 이름표에는 작성일이 없다.
-func sortNodes(in []PostNode) {
+// sortNodes는 글 목록과 같은 순서를 적용한다. 이름표에는 작성일이 없다.
+func sortNodes(in []PostNode, network bool) {
 	rows := make([]PostSummary, len(in))
 	for i, n := range in {
-		rows[i] = PostSummary{ID: int64(i), Title: n.Name()}
+		rows[i] = PostSummary{ID: int64(i), Title: n.Name(), network: network}
 		if n.Post != nil {
 			rows[i].CreatedAt = n.Post.CreatedAt
 			rows[i].SortOrder = n.Post.SortOrder

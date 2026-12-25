@@ -38,7 +38,7 @@ type SiblingList struct {
 	// Reason이 비어 있을 때만 순서를 정할 수 있다. 비어 있지 않으면 왜 못
 	// 정하는지를 사람이 읽을 말로 담는다.
 	Reason string `json:"reason"`
-	// Items는 작성 시각이 같은 항목의 화면 순서다.
+	// Items는 번호 우선순위와 작성 시각이 같은 항목의 화면 순서다.
 	Items []Sibling `json:"items"`
 }
 
@@ -163,6 +163,7 @@ const notInList = "이 글은 표지 글의 목차가 안내한다. 그때는 �
 // siblingsInNest는 parent_id로 묶인 목록에서 그 글이 있는 층을 찾는다.
 func siblingsInNest(posts []PostSummary, slug string) SiblingList {
 	var found []Sibling
+	var network bool
 	var walk func([]PostSummary)
 	walk = func(level []PostSummary) {
 		if found != nil {
@@ -170,9 +171,10 @@ func siblingsInNest(posts []PostSummary, slug string) SiblingList {
 		}
 		for _, p := range level {
 			if p.Slug == slug {
+				network = p.network
 				out := make([]Sibling, 0, len(level))
 				for _, q := range level {
-					if comparePostDates(q.CreatedAt, p.CreatedAt) == 0 {
+					if comparePostPriority(q, p) == 0 {
 						out = append(out, Sibling{Slug: q.Slug, Title: q.Title, Current: q.Slug == slug})
 					}
 				}
@@ -188,7 +190,7 @@ func siblingsInNest(posts []PostSummary, slug string) SiblingList {
 	if found == nil {
 		return SiblingList{Reason: notInList}
 	}
-	return reorderableSiblings(found)
+	return reorderableSiblings(found, network)
 }
 
 // siblingsInTree는 경로로 되살린 층에서 그 글이 있는 층을 찾는다.
@@ -211,15 +213,15 @@ func siblingsInTree(nodes []PostNode, slug string) SiblingList {
 		if current != nil {
 			out := make([]Sibling, 0, len(level))
 			for _, n := range level {
-				if n.Post == nil && !current.CreatedAt.Valid {
+				if n.Post == nil && comparePostPriority(PostSummary{Title: n.Label, network: current.network}, *current) == 0 {
 					found = &SiblingList{Reason: "이 목록에는 글이 아닌 이름표(" + n.Label + ")가 섞여 있다. 이름표에는 순서를 적을 자리가 없어서, 글만 옮기면 이름표가 통째로 아래로 밀린다."}
 					return
 				}
-				if n.Post != nil && comparePostDates(n.Post.CreatedAt, current.CreatedAt) == 0 {
+				if n.Post != nil && comparePostPriority(*n.Post, *current) == 0 {
 					out = append(out, Sibling{Slug: n.Post.Slug, Title: n.Post.Title, Current: n.Post.Slug == slug})
 				}
 			}
-			list := reorderableSiblings(out)
+			list := reorderableSiblings(out, current.network)
 			found = &list
 			return
 		}
@@ -234,8 +236,11 @@ func siblingsInTree(nodes []PostNode, slug string) SiblingList {
 	return *found
 }
 
-func reorderableSiblings(items []Sibling) SiblingList {
+func reorderableSiblings(items []Sibling, network bool) SiblingList {
 	if len(items) < 2 {
+		if network {
+			return SiblingList{Reason: "네트워크 목록은 제목 앞 번호순입니다. 번호와 작성 시각이 같은 글끼리 순서를 바꿀 수 있습니다."}
+		}
 		return SiblingList{Reason: "목록은 최신순으로 표시됩니다. 작성 시각이 같은 글끼리 순서를 바꿀 수 있습니다."}
 	}
 	return SiblingList{Items: items}
