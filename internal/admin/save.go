@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -173,16 +174,17 @@ func parseDate(s string) (*time.Time, error) {
 // 같은 이유다.
 // curSlug는 고칠 글을 찾는 지금의 slug다(만들 때는 안 쓴다). req.Slug는
 // **바꾸고 싶은 slug**라 둘이 다를 수 있다 — 그 경우가 곧 slug 바꾸기다.
-func (s *store) savePost(curSlug string, req saveReq, create bool, now time.Time) (out *PostDetail, err error) {
-	tx, err := s.db.Begin()
+func (s *store) savePost(curSlug string, req saveReq, create bool, now time.Time) (*PostDetail, error) {
+	return s.savePostWithNote(context.Background(), curSlug, req, create, now, nil)
+}
+
+// 모델 응답을 받은 뒤에만 트랜잭션을 연다. 글감 연결이 실패하면 초안도 남기지 않는다.
+func (s *store) savePostWithNote(ctx context.Context, curSlug string, req saveReq, create bool, now time.Time, note *NoteDetail) (*PostDetail, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
+	defer tx.Rollback()
 
 	origCreated, err := parseDate(req.OriginalCreatedAt)
 	if err != nil {
@@ -314,6 +316,11 @@ func (s *store) savePost(curSlug string, req saveReq, create bool, now time.Time
 		return nil, err
 	}
 
+	if note != nil {
+		if err := note.linkDraft(tx, id, now); err != nil {
+			return nil, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}

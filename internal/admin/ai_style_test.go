@@ -173,7 +173,7 @@ func TestSaveStyleAndDraftUsesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	system := (*sent)[0].Messages[0].Content
-	if !strings.HasPrefix(system, defaultDraftPrompt) || !strings.HasSuffix(system, "짧게 쓴다.") {
+	if system != withStyle(defaultDraftPrompt, "짧게 쓴다.")+articleInputRules {
 		t.Errorf("시스템 프롬프트에 가이드가 안 붙었다: ...%q", system[max(0, len(system)-80):])
 	}
 

@@ -55,8 +55,8 @@
   }
 
   // 서버가 실패해도 화면이 조용히 멈추면 안 된다. 오류는 늘 글자로 보여준다.
-  function api(method, path, body, isForm) {
-    var opts = { method: method, headers: {} };
+  function api(method, path, body, isForm, signal) {
+    var opts = { method: method, headers: {}, signal: signal };
     if (isForm) {
       opts.body = body;
     } else if (body !== undefined) {
@@ -1560,8 +1560,11 @@
   function loadCategories() {
     if (cats) return Promise.resolve(cats);
     return api("GET", "/api/admin/categories").then(function (r) {
-      cats = r.ok ? (r.data.categories || []) : [];
+      if (!r.ok || !Array.isArray(r.data.categories)) return null;
+      cats = r.data.categories;
       return cats;
+    }).catch(function () {
+      return null;
     });
   }
 
@@ -1659,10 +1662,19 @@
     // 바로 못 쓴다.
     var catList = (categories || []).slice();
     var catSelect = el("select", { class: "ad-input", id: "ad-category" });
+    var missingCategory = post.categoryId != null && !catList.some(function (c) {
+      return c.id === post.categoryId;
+    });
 
     function drawCatOptions() {
       clear(catSelect);
       catSelect.appendChild(el("option", { value: "", text: "— 분류 없음 —" }));
+      if (missingCategory) {
+        var missing = el("option", { value: String(post.categoryId),
+          text: "현재 분류 (ID " + post.categoryId + ", 목록에서 확인할 수 없음)" });
+        missing.selected = true;
+        catSelect.appendChild(missing);
+      }
       catList.forEach(function (c) {
         var o = el("option", { value: String(c.id), text: c.path });
         if (post.categoryId === c.id) o.selected = true;
@@ -1749,9 +1761,7 @@
 
     // ── 순서를 목록에서 옮긴다 ────────────────────────────────────
     //
-    // 글 화면의 바로 고치기와 **같은 엔드포인트, 같은 규칙**이다
-    // (internal/web/static/inline-edit.js). 목록을 아는 것은 공개 쪽이고
-    // (web.SiblingOrder), 편집기가 제 눈으로 다시 세면 두 답이 갈라진다.
+    // 목록 순서는 공개 화면과 같은 규칙으로 서버에서 계산한다(web.SiblingOrder).
     var numberField = el("label", { class: "ad-field" }, [el("span", { text: "형제 순서" }),
       el("div", { class: "ad-order" }, [sortInput,
         el("label", { class: "ad-order-manual" },
@@ -1828,12 +1838,12 @@
     setBody(post.body || "");
 
     function getBody() {
-      if (editor) return editor.getMarkdown();
+      if (editor && source.hidden) return editor.getMarkdown();
       return source.value === sourceInitialValue ? sourceMarkdown : source.value;
     }
 
     function setBody(markdown) {
-      if (editor) {
+      if (editor && source.hidden) {
         editor.setMarkdown(markdown);
       } else {
         sourceMarkdown = markdown;
@@ -1844,7 +1854,7 @@
 
     function insertMarkdown(markdown) {
       if (!doc.isConnected) return;
-      if (editor) {
+      if (editor && source.hidden) {
         editor.insertMarkdown(markdown);
       } else {
         var start = source.hidden ? source.value.length : source.selectionStart;
@@ -1854,19 +1864,84 @@
       }
     }
 
+    function showSource(markdown) {
+      doc.hidden = true;
+      source.hidden = false;
+      setBody(markdown);
+      mode.textContent = "블록 편집";
+      source.focus();
+    }
+
+    var mode = el("button", { class: "ad-btn", type: "button", text: "원문 편집", hidden: "",
+      onclick: function () {
+        if (source.hidden) return showSource(getBody());
+        var markdown = getBody();
+        try {
+          // 보기만 바꿀 때에는 기존 블록의 실행 취소 기록도 유지한다.
+          if (markdown !== editor.getMarkdown()) editor.setMarkdown(markdown);
+        } catch (_) {
+          editorNote.textContent = "블록으로 변환하지 못했습니다. 원문을 확인하세요.";
+          return;
+        }
+        source.hidden = true;
+        doc.hidden = false;
+        mode.textContent = "원문 편집";
+        editorNote.textContent = "";
+        editor.focus();
+      },
+    });
+    var picker = el("input", { type: "file", accept: ".md,.markdown,text/markdown", hidden: "" });
+    picker.addEventListener("change", async function () {
+      var file = picker.files[0];
+      picker.value = "";
+      if (!file) return;
+      if (file.size > 1048576) {
+        editorNote.textContent = "1MB 이하의 마크다운 파일을 선택하세요.";
+        return;
+      }
+      var markdown;
+      try {
+        markdown = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+        if (markdown.includes("\0")) throw new Error();
+      } catch (_) {
+        editorNote.textContent = "UTF-8 마크다운 파일을 선택하세요.";
+        return;
+      }
+      if (!doc.isConnected || saving) return;
+      if (new Blob([JSON.stringify(savePayload(markdown))]).size > 1048576) {
+        editorNote.textContent = "글 정보와 본문을 합친 저장 요청이 1MB를 넘습니다. 파일을 줄여 주세요.";
+        return;
+      }
+      var question = markdown.trim() ? "현재 본문을 파일 내용으로 바꿀까요?" : "빈 파일입니다. 현재 본문을 비울까요?";
+      if (!window.confirm(question + " 신뢰할 수 있는 파일만 가져오세요. HTML이 포함될 수 있습니다. 저장 전까지 서버에 반영되지 않습니다.")) return;
+      showSource(markdown);
+      editorNote.textContent = "파일을 불러왔습니다. 원문을 검토한 뒤 저장하세요.";
+    });
+
+    function exportMarkdown() {
+      var url = URL.createObjectURL(new Blob([getBody()], { type: "text/markdown;charset=utf-8" }));
+      var link = el("a", { href: url, download: (post.slug || "draft") + ".md" });
+      link.click();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    }
+
     var images = imageBox(insertMarkdown);
     var files = fileBox(insertMarkdown);
     var bodyPane = el("section", { class: "ad-pane-doc" }, [
       el("div", { class: "ad-panehead" }, [
         el("h2", { text: "본문" }),
-        el("span", { class: "ad-spacer" }), images.node, files.node,
+        el("span", { class: "ad-spacer" }), mode, picker,
+        el("button", { type: "button", class: "ad-btn", text: "가져오기", onclick: function () { picker.click(); } }),
+        el("button", { type: "button", class: "ad-btn", text: "내보내기", onclick: exportMarkdown }),
+        images.node, files.node,
       ]), editorNote, doc, source,
     ]);
 
     import("/admin/static/editor/editor.js").then(function (module) {
       if (!doc.isConnected) return;
       editor = module.mountEditor(doc, { markdown: getBody(), clickArea: bodyPane, onPickImage: images.pick, onPickFile: files.pick });
-      editorNote.remove();
+      mode.hidden = false;
+      if (source.hidden) editorNote.textContent = "";
     }).catch(function () {
       if (!doc.isConnected) return;
       editorNote.textContent = "편집기를 불러오지 못했습니다. 마크다운 원문을 편집할 수 있습니다.";
@@ -1912,6 +1987,14 @@
       ]));
     }
 
+    if (categories === null || missingCategory) {
+      root.appendChild(el("p", { class: "ad-warn ad-warn-inline", role: "status",
+        text: categories === null
+          ? "분류 목록을 불러오지 못했다. 기존 분류는 유지되며, 다른 분류를 고르려면 다시 열어라."
+          : "현재 분류가 목록에 없다. 다른 분류를 고르지 않으면 기존 분류를 유지한다.",
+      }));
+    }
+
     root.appendChild(el("div", { class: "ad-fields" }, [
       el("label", { class: "ad-field wide" }, [el("span", { text: "제목" }), titleInput]),
       el("label", { class: "ad-field" }, [el("span", { text: "공개 범위" }), visSelect]),
@@ -1939,13 +2022,15 @@
     if (!isNew) {
       var reviseInstruction = el("textarea", { class: "ad-input ad-ai-instruction", rows: "3",
         maxlength: "2000", placeholder: "예: 반복을 줄이고 문장을 간결하게 다듬어줘. 사실과 코드는 유지해줘." });
+      var selectionOnly = el("input", { type: "checkbox" });
       var reviseBtn = el("button", { type: "button", class: "ad-btn", text: "AI 수정안 받기",
         onclick: requestRevision });
       var reviseStatus = el("p", { class: "ad-note", role: "status" });
       root.appendChild(el("details", { class: "ad-card ad-ai-edit" }, [
         el("summary", { text: "AI로 기존 글 수정" }),
         el("p", { class: "ad-dim", text:
-          "현재 제목·본문과 수정 요청을 OpenRouter에 보낸다. 제안을 편집기에 적용한 뒤 저장해야 글이 바뀐다." }),
+          "제목과 수정 요청, 본문 전체 또는 선택한 부분을 OpenRouter에 보냅니다. 제안을 적용하고 저장해야 글이 바뀝니다." }),
+        el("label", { class: "ad-ai-scope" }, [selectionOnly, "원문에서 선택한 부분만 수정"]),
         reviseInstruction, reviseBtn, reviseStatus,
       ]));
     }
@@ -1983,6 +2068,21 @@
       }
     }, { signal: events.signal });
 
+    // textarea는 CRLF를 LF 한 글자로 센다. 원문의 선택 바깥 줄바꿈은 그대로 둔다.
+    function selectedRange(markdown) {
+      if (source.hidden || source.selectionStart === source.selectionEnd) return null;
+      var start = source.selectionStart;
+      var end = source.selectionEnd;
+      for (var i = 0; i < end; i++) {
+        if (markdown[i] === "\r" && markdown[i + 1] === "\n") {
+          if (i < start) start++;
+          end++;
+          i++;
+        }
+      }
+      return { start: start, end: end };
+    }
+
     function requestRevision() {
       var instruction = reviseInstruction.value.trim();
       if (!instruction) {
@@ -1993,14 +2093,22 @@
       }
       var sentTitle = titleInput.value;
       var sentBody = getBody();
+      var sentRev = post.rev;
+      var range = selectionOnly.checked ? selectedRange(sentBody) : null;
+      var excerpt = range ? sentBody.slice(range.start, range.end) : sentBody;
+      if (selectionOnly.checked && (!range || !excerpt.trim())) {
+        reviseStatus.className = "ad-note ad-error";
+        reviseStatus.textContent = "원문 편집에서 수정할 부분을 먼저 선택하세요.";
+        return;
+      }
       reviseBtn.disabled = true;
       reviseBtn.textContent = "AI가 수정하는 중… (최대 5분)";
       reviseStatus.className = "ad-note";
       reviseStatus.textContent = "수정안을 기다리는 중…";
       api("POST", "/api/admin/posts/" + encodeURIComponent(post.slug) + "/ai-revise", {
-        rev: post.rev, title: sentTitle, body: sentBody, instruction: instruction,
-      }).then(function (r) {
-        if (stale(mine)) return;
+        rev: sentRev, title: sentTitle, body: excerpt, instruction: instruction,
+      }, false, events.signal).then(function (r) {
+        if (stale(mine) || !doc.isConnected) return;
         reviseBtn.disabled = false;
         reviseBtn.textContent = "AI 수정안 받기";
         if (!r.ok) {
@@ -2008,12 +2116,30 @@
           reviseStatus.textContent = r.data.error || "AI 수정안을 받지 못했다";
           return;
         }
-        if (titleInput.value !== sentTitle || getBody() !== sentBody) {
+        if (saving || post.rev !== sentRev || titleInput.value !== sentTitle || getBody() !== sentBody) {
           reviseStatus.className = "ad-note ad-error";
           reviseStatus.textContent = "AI가 작업하는 동안 편집 내용이 바뀌었다. 현재 내용을 기준으로 다시 요청해라";
           return;
         }
-        showRevision(sentTitle, sentBody, r.data.title, r.data.body);
+        if (typeof r.data.title !== "string" || typeof r.data.body !== "string" || !r.data.body.trim()) {
+          reviseStatus.textContent = "수정안이 비어 있어 적용할 수 없습니다.";
+          return;
+        }
+        var replacement = r.data.body;
+        if (range) {
+          // 줄 전체를 선택해도 다음 문단과 붙지 않게 양끝 줄바꿈을 보존한다.
+          function contentBounds(text) {
+            var start = 0, end = text.length;
+            while (start < end && /[\r\n]/.test(text[start])) start++;
+            while (end > start && /[\r\n]/.test(text[end - 1])) end--;
+            return { start: start, end: end };
+          }
+          var oldBounds = contentBounds(excerpt);
+          var newBounds = contentBounds(replacement);
+          replacement = excerpt.slice(0, oldBounds.start) +
+            replacement.slice(newBounds.start, newBounds.end) + excerpt.slice(oldBounds.end);
+        }
+        showRevision(sentTitle, sentBody, r.data.title, replacement, range, sentRev);
       }).catch(function () {
         if (stale(mine)) return;
         reviseBtn.disabled = false;
@@ -2023,15 +2149,15 @@
       });
     }
 
-    function showRevision(oldTitle, oldBody, newTitle, newBody) {
+    function showRevision(oldTitle, oldBody, newTitle, newBody, range, sentRev) {
       var before = el("textarea", { class: "ad-input ad-ai-review-body", readonly: "readonly" });
-      before.value = "# " + oldTitle + "\n\n" + oldBody;
+      before.value = range ? oldBody.slice(range.start, range.end) : "# " + oldTitle + "\n\n" + oldBody;
       var after = el("textarea", { class: "ad-input ad-ai-review-body", readonly: "readonly" });
-      after.value = "# " + newTitle + "\n\n" + newBody;
+      after.value = range ? newBody : "# " + newTitle + "\n\n" + newBody;
       var cancel = el("button", { type: "button", class: "ad-btn", text: "취소" });
       var apply = el("button", { type: "button", class: "ad-btn primary", text: "편집기에 적용" });
       var dialog = el("dialog", { class: "ad-modal ad-ai-review" }, [
-        el("h2", { text: "AI 수정안 확인" }),
+        el("h2", { text: range ? "선택한 부분의 수정안" : "AI 수정안 확인" }),
         el("p", { class: "ad-dim", text: "적용해도 저장 전까지 글은 바뀌지 않는다." }),
         el("div", { class: "ad-ai-review-grid" }, [
           el("label", {}, [el("span", { text: "현재 내용" }), before]),
@@ -2041,30 +2167,38 @@
       ]);
       cancel.addEventListener("click", function () { dialog.close(); });
       apply.addEventListener("click", function () {
-        if (titleInput.value !== oldTitle || getBody() !== oldBody) {
+        if (saving || !doc.isConnected || post.rev !== sentRev || titleInput.value !== oldTitle || getBody() !== oldBody) {
           reviseStatus.className = "ad-note ad-error";
           reviseStatus.textContent = "편집 내용이 바뀌었다. 현재 내용을 기준으로 다시 요청해라";
           dialog.close();
           return;
         }
-        titleInput.value = newTitle;
-        setBody(newBody);
+        if (range) {
+          setBody(oldBody.slice(0, range.start) + newBody + oldBody.slice(range.end));
+        } else {
+          titleInput.value = newTitle;
+          setBody(newBody);
+        }
         reviseStatus.className = "ad-note";
         reviseStatus.textContent = "AI 제안을 편집기에 적용했다. 확인한 뒤 저장해라";
         dialog.close();
       });
-      dialog.addEventListener("close", function () { dialog.remove(); });
+      function dismiss() { dialog.close(); }
+      events.signal.addEventListener("abort", dismiss, { once: true });
+      dialog.addEventListener("close", function () {
+        events.signal.removeEventListener("abort", dismiss);
+        dialog.remove();
+      });
       document.body.appendChild(dialog);
       dialog.showModal();
       cancel.focus();
     }
 
-    function save() {
-      if (saving) return;
-      var payload = {
+    function savePayload(markdown) {
+      return {
         slug: slugInput.value.trim(),
         title: titleInput.value.trim(),
-        body: getBody(),
+        body: markdown,
         status: statusSelect.value,
         visibility: visSelect.value,
         // **rev를 반드시 같이 보낸다.** 이걸 빼면 서버가 거절한다 — 두 탭에서
@@ -2077,6 +2211,11 @@
         siblingOrder: order || [],
         originalCreatedAt: dateInput.value === originalDate ? (post.createdAt || "") : dateInput.value,
       };
+    }
+
+    function save() {
+      if (saving) return;
+      var payload = savePayload(getBody());
       saving = true;
       bodyPane.inert = true;
       status.className = "ad-status";
@@ -2109,7 +2248,7 @@
         if (saved.status !== "draft") {
           post = saved;
           history.replaceState({}, "", "/admin/edit/" + encodeURIComponent(saved.slug));
-          renderEditor(saved, false, catList, msg);
+          renderEditor(saved, false, categories === null ? null : catList, msg);
           if (saved.visibility === "public") {
             notify("글 배포에 성공했다. 공개 화면에서 결과를 확인할 수 있다.", "ok",
               { href: "/p/" + encodeURIComponent(saved.slug), text: "화면으로 가보기" });
@@ -2124,7 +2263,7 @@
           // 같이 넘긴다.
           post = saved;
           history.replaceState({}, "", "/admin/edit/" + encodeURIComponent(saved.slug));
-          renderEditor(saved, false, catList, msg);
+          renderEditor(saved, false, categories === null ? null : catList, msg);
           notify(msg);
           return;
         }

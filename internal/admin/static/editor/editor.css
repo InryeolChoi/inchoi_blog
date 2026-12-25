@@ -101,9 +101,39 @@
 }
 #block-tools summary::-webkit-details-marker { display: none; }
 #block-tools details { position: relative; }
-.block-menu { position: absolute; inset-inline-start: 0; min-width: max-content; background: var(--paper); }
-.block-menu button { min-height: 44px; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); cursor: pointer; display: block; width: 100%; text-align: start; }
+.block-menu {
+  position: absolute;
+  inset-inline-start: 0;
+  width: min(14rem, calc(100vw - 6rem));
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+}
+.block-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem;
+  min-height: 44px;
+  width: 100%;
+  padding: .4rem .65rem;
+  font: inherit;
+  font-size: .9rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.block-menu button + button { border-top: 1px solid var(--line); }
+.block-menu kbd { color: var(--muted); font-size: .78rem; }
+.block-menu button:disabled { color: var(--muted); opacity: .6; cursor: default; }
+#block-tools button:enabled:hover, #block-tools summary:hover { background: var(--panel); }
+#block-tools :is(button, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 @media (max-width: 600px), (pointer: coarse) {
+  .block-menu kbd { display: none; }
   .rich-editor #block-tools > button { display: none; }
   .rich-editor #block-tools summary { width: 44px; min-height: 44px; }
   .rich-editor .ProseMirror { font-size: 16px; }

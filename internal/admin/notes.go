@@ -39,7 +39,9 @@ type NoteRow struct {
 // NoteDetail은 편집 폼을 채울 글감 하나다.
 type NoteDetail struct {
 	NoteRow
-	Body string `json:"body"`
+	Body     string `json:"body"`
+	rev      string
+	linkedID sql.NullInt64
 }
 
 // listNotes는 최근 것부터 준다. 아직 페이지 나누기가 필요할 만큼 쌓일 자리가
@@ -73,10 +75,10 @@ func (s *store) noteByID(id int64) (*NoteDetail, error) {
 	var d NoteDetail
 	var slug sql.NullString
 	err := s.db.QueryRow(`
-		SELECT n.id, n.title, n.body, n.status, p.slug, n.created_at, n.updated_at
+		SELECT n.id, n.title, n.body, n.status, p.slug, n.created_at, n.updated_at, cast(n.updated_at AS TEXT), n.generated_post_id
 		FROM notes n LEFT JOIN posts p ON p.id = n.generated_post_id
 		WHERE n.id = ?`, id).
-		Scan(&d.ID, &d.Title, &d.Body, &d.Status, &slug, &d.CreatedAt, &d.UpdatedAt)
+		Scan(&d.ID, &d.Title, &d.Body, &d.Status, &slug, &d.CreatedAt, &d.UpdatedAt, &d.rev, &d.linkedID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -173,16 +175,32 @@ func (s *store) generateNoteDraft(ctx context.Context, cfg OpenRouterConfig, id 
 		return nil, fmt.Errorf("AI가 만든 초안이 저장 규칙에 안 맞는다: %w", err)
 	}
 
-	post, err := s.savePost("", req, true, now)
-	if err != nil {
-		return nil, err
+	post, err := s.savePostWithNote(ctx, "", req, true, now, note)
+	if err != nil && !errors.Is(err, errNoteChanged) && !errors.Is(err, errSlugTaken) {
+		return nil, fmt.Errorf("%w: 초안 저장: %v", errLocalFailure, err)
 	}
+	return post, err
+}
 
-	if _, err := s.db.Exec(`UPDATE notes SET status = 'generated', generated_post_id = ?, updated_at = ? WHERE id = ?`,
-		post.ID, now, id); err != nil {
-		return nil, err
+var errNoteChanged = errors.New("생성 중 글감이 바뀌었습니다. 목록을 새로고침하고 다시 확인하세요")
+
+// 같은 시각의 갱신과 연결 글 삭제(ON DELETE SET NULL)도 감지한다.
+// SQL의 IS는 기존 연결이 NULL인 첫 생성도 비교할 수 있다.
+func (n *NoteDetail) linkDraft(tx *sql.Tx, postID int64, now time.Time) error {
+	res, err := tx.Exec(`UPDATE notes SET status='generated', generated_post_id=?, updated_at=?
+ WHERE id=? AND cast(updated_at AS TEXT)=? AND title=? AND body=? AND status=? AND generated_post_id IS ?`,
+		postID, now, n.ID, n.rev, n.Title, n.Body, n.Status, n.linkedID)
+	if err != nil {
+		return err
 	}
-	return post, nil
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed != 1 {
+		return errNoteChanged
+	}
+	return nil
 }
 
 var errNoSuchNote = errors.New("그런 글감이 없다")
@@ -380,6 +398,8 @@ func generateErrStatus(r *http.Request, err error) (int, string) {
 	switch {
 	case errors.As(err, &bi):
 		return http.StatusBadRequest, err.Error()
+	case errors.Is(err, errNoteChanged), errors.Is(err, errSlugTaken):
+		return http.StatusConflict, err.Error()
 	case errors.Is(err, errNoSuchNote):
 		return http.StatusNotFound, err.Error()
 	case errors.Is(err, errOpenRouterNotConfigured):

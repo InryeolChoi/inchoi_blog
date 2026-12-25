@@ -144,9 +144,6 @@ func (s *Server) Handler() http.Handler {
 	// 글 지도. 계층과 본문 링크로 이어진 전체 글을 그래프로 본다(graph.go).
 	mux.HandleFunc("GET /api/admin/graph", s.handleGraph)
 	mux.HandleFunc("POST /api/admin/preview", s.handlePreview)
-	// 블록 인라인 편집기가 쓴다(blocks.go). 마크다운을 문단으로 자르고
-	// 각각을 **발행될 바로 그 HTML로** 그려 돌려준다.
-	mux.HandleFunc("POST /api/admin/blocks", s.handleBlocks)
 	mux.HandleFunc("POST /api/admin/posts", s.handleSave)
 	mux.HandleFunc("PUT /api/admin/posts/{slug}", s.handleSave)
 	mux.HandleFunc("POST /api/admin/images", s.handleUpload)

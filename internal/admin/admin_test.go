@@ -77,6 +77,20 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	return rec
 }
 
+func TestAdminShellLoadsEditToolsFromAdminAssets(t *testing.T) {
+	h := testHandler(t)
+	page := do(t, h, http.MethodGet, "/admin/home", "").Body.String()
+	for _, name := range []string{"palette.js", "math-live.js", "category-rename.js"} {
+		path := "/admin/static/" + name
+		if !strings.Contains(page, `src="`+path+`"`) {
+			t.Errorf("Admin 화면에 %s가 없다", path)
+		}
+		if rec := do(t, h, http.MethodGet, path, ""); rec.Code != http.StatusOK {
+			t.Errorf("%s: HTTP %d", path, rec.Code)
+		}
+	}
+}
+
 // admin의 목록에는 draft가 **나와야 한다.** 공개 쪽(web)은 반대로 draft를
 // 어디에도 안 보여준다. 두 패키지를 갈라 둔 이유가 이 차이다.
 func TestListShowsDrafts(t *testing.T) {

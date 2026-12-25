@@ -73,13 +73,4 @@
   }
 
   window.blogRenameCategory = renameCategory;
-  var button = document.getElementById("category-rename");
-  if (button) {
-    button.addEventListener("click", function () {
-      renameCategory(button.dataset.categoryId, button.dataset.categoryName, function () {
-        window.location.reload();
-      });
-    });
-    button.hidden = false;
-  }
 })();

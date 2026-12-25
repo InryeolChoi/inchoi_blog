@@ -13,49 +13,44 @@ import (
 // 문이 생겼으므로, 그 문이 실수로 열리는 일이 없다는 것을 코드가 아니라
 // 테스트가 지켜야 한다.
 
-const editMarks = "고치기 버튼·편집기 스크립트"
+const editMarks = "Admin 편집 링크"
 
-func hasEditor(body string) bool {
-	return strings.Contains(body, "data-inline-edit=") ||
-		strings.Contains(body, "/static/inline-edit.js")
+func hasEditLink(body string) bool {
+	return strings.Contains(body, `href="/admin/edit/`)
 }
 
-// **옵션을 안 주면 아무것도 안 나간다.** `-admin` 없이 뜬 서버가 지금까지의
-// 배포이고, 거기서 글 화면이 한 바이트도 달라지면 안 된다.
-func TestEditorIsAbsentWithoutTheOption(t *testing.T) {
+func TestAdminEditLinkIsAbsentWithoutTheOption(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t))
-	for _, path := range []string{"/", "/p/list-post", "/dev"} {
-		body := get(t, h, path).Body.String()
-		if hasEditor(body) {
-			t.Errorf("%s: 옵션을 안 줬는데 %s가 나갔다", path, editMarks)
+	for _, path := range []string{"/", "/p/list-post", "/dev", "/dev/language"} {
+		if hasEditLink(get(t, h, path).Body.String()) {
+			t.Errorf("%s: 옵션 없이 %s가 나갔다", path, editMarks)
 		}
 	}
 }
 
-// 옵션을 줘도 **로그인이 확인되지 않으면 안 나간다.** 남이 읽는 화면에
-// 편집기가 실려 나가면, 그 자체가 "여기 관리 화면이 있다"는 신호가 된다.
-func TestEditorIsAbsentForAnonymousReaders(t *testing.T) {
+func TestAdminEditLinkIsAbsentForAnonymousReaders(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "" }))
-	body := get(t, h, "/p/list-post").Body.String()
-	if hasEditor(body) {
-		t.Errorf("로그인하지 않은 요청에 %s가 나갔다", editMarks)
+	for _, path := range []string{"/p/list-post", "/dev/language"} {
+		if hasEditLink(get(t, h, path).Body.String()) {
+			t.Errorf("%s: 로그인하지 않은 요청에 %s가 나갔다", path, editMarks)
+		}
 	}
 }
 
-// 로그인이 확인되면 그때 나온다. 앞의 두 테스트가 "언제나 안 나온다"로
-// 통과하는 것을 막는다.
-func TestEditorAppearsForTheLoggedInWriter(t *testing.T) {
+func TestAdminEditLinkAppearsForTheLoggedInWriter(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
-	body := get(t, h, "/p/list-post").Body.String()
-	if !strings.Contains(body, `data-inline-edit="list-post"`) {
-		t.Error("고치기 자리가 없다")
+	for _, page := range []struct{ path, slug string }{
+		{"/p/list-post", "list-post"},
+		{"/dev/language", "cover-language"},
+	} {
+		body := get(t, h, page.path).Body.String()
+		if !strings.Contains(body, `href="/admin/edit/`+page.slug+`"`) {
+			t.Errorf("%s: %s가 없다", page.path, editMarks)
+		}
 	}
-	if !strings.Contains(body, "/static/inline-edit.js") {
-		t.Error("편집기 스크립트가 안 실렸다")
-	}
-	// 팔레트도 같이 실려야 한다. admin 편집기와 같은 조각 목록을 쓴다.
-	if !strings.Contains(body, "/static/palette.js") {
-		t.Error("팔레트가 안 실렸다")
+
+	if hasEditLink(get(t, h, "/dev").Body.String()) {
+		t.Error("표지 본문이 없는 카테고리에 편집 링크가 나갔다")
 	}
 }
 
@@ -72,43 +67,19 @@ func TestEditorIsDecidedPerRequest(t *testing.T) {
 		return ""
 	}))
 
-	if !hasEditor(get(t, h, "/p/list-post").Body.String()) {
+	if !hasEditLink(get(t, h, "/p/list-post").Body.String()) {
 		t.Fatal("로그인 상태인데 안 나온다")
 	}
 	logged = false
-	if hasEditor(get(t, h, "/p/list-post").Body.String()) {
-		t.Error("세션이 풀렸는데도 편집기가 나간다")
+	if hasEditLink(get(t, h, "/p/list-post").Body.String()) {
+		t.Error("세션이 풀렸는데도 편집 링크가 나간다")
 	}
 	if calls < 2 {
 		t.Errorf("물어본 횟수가 %d다. 요청마다 다시 물어야 한다", calls)
 	}
 }
 
-// **카테고리의 표지 글도 고칠 수 있어야 한다.** 표지는 본문을 카테고리
-// 화면에 그대로 펼치는데, 지금까지는 그 자리가 post.html이 아니라서
-// 로그인해도 고치기 버튼이 없었다. category.html도 같은 슬롯을 낸다.
-func TestEditorAppearsOnCategoryCovers(t *testing.T) {
-	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
-	body := get(t, h, "/dev/language").Body.String()
-	if !strings.Contains(body, `data-inline-edit="cover-language"`) {
-		t.Error("표지 글의 고치기 자리가 없다")
-	}
-}
-
-// 표지가 없는 카테고리에는 고칠 본문이 없다. **스크립트 자체는 로그인
-// 세션마다 실리지만**(post.html도 마찬가지다), 자리(`data-inline-edit`)는
-// 안 나가야 한다 — 나가면 누른 버튼이 가리킬 글이 없다.
-func TestEditorIsAbsentWithoutACoverBody(t *testing.T) {
-	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
-	body := get(t, h, "/dev").Body.String()
-	if strings.Contains(body, "data-inline-edit=") {
-		t.Error("표지 본문이 없는 카테고리에 고치기 자리가 나갔다")
-	}
-}
-
-// 편집기가 열려도 **draft를 가리는 규칙은 그대로다.** 로그인은 "고칠 수
-// 있다"는 뜻이지 "공개 화면의 규칙이 달라진다"는 뜻이 아니다. 그 둘이 섞이면
-// 어느 화면이 무엇을 보여주는지 아무도 모르게 된다.
+// 로그인한 요청에도 공개 글의 draft 노출 규칙을 적용한다.
 func TestEditorDoesNotUnhideDrafts(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
 	if rec := get(t, h, "/p/draft-post"); rec.Code != http.StatusNotFound {
@@ -122,14 +93,7 @@ func TestEditorDoesNotUnhideDrafts(t *testing.T) {
 // "이 분류" 하나뿐이라, 넘길 분류가 없는 곳(홈·글 상세)에서는 같은 곳으로
 // 가는 길을 한 벌 더 그리는 것이 된다.
 
-// 로그인하지 않았으면 **주소 자체를 안 만든다.** 화면이 권한을 판단하지
-// 않는다 — 버튼을 감추는 것이 아니라 서버가 길을 안 낸다.
-//
-// **여기는 관문이 두 겹이다.** server.go가 URL을 안 만들고, pagetools도
-// `.Editor`를 다시 본다. 그래서 서버 쪽 조건을 지워도 이 테스트는 통과한다 —
-// 템플릿이 막기 때문이다. 돌연변이로 확인한 사실이고, 구멍이 아니라 두 겹인
-// 것이다(트랜잭션의 "롤백을 아예 안 함"이 안 잡히는 것과 같은 성질).
-// **한 겹으로 줄이면 이 테스트가 그때부터 진짜로 지킨다.**
+// 로그인한 계정에만 분류를 선택한 새 글 링크를 보낸다.
 func TestNewPostLinkIsAbsentForAnonymousReaders(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "" }))
 	for _, path := range []string{"/", "/dev", "/dev/language", "/p/list-post"} {
@@ -153,44 +117,37 @@ func TestNewPostLinkAppearsOnCategoryPages(t *testing.T) {
 	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
 	for _, path := range []string{"/dev", "/dev/language"} {
 		body := get(t, h, path).Body.String()
-		if !strings.Contains(body, `<a class="new-here"`) {
+		if !strings.Contains(body, `href="/admin/new?category=`) {
 			t.Errorf("%s: 새 글 링크가 없다", path)
 		}
 		// 한 화면에 한 벌이다. 사이드바·상단 바에도 두면 같은 버튼이 두 번 나온다.
-		if n := strings.Count(body, `<a class="new-here"`); n != 1 {
+		if n := strings.Count(body, `href="/admin/new?category=`); n != 1 {
 			t.Errorf("%s: 새 글 링크가 %d개다. 한 벌이어야 한다", path, n)
 		}
 	}
 }
 
-func TestCategoryRenameControlRequiresEditorAndCategory(t *testing.T) {
-	loggedIn := false
-	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string {
-		if loggedIn {
-			return "InryeolChoi"
+func TestCategoryAdminLinkRequiresEditorAndCategory(t *testing.T) {
+	db := seedTestDB(t)
+	anonymous := handlerFor(t, db, WithEditor(func(*http.Request) string { return "" }))
+	editor := handlerFor(t, db, WithEditor(func(*http.Request) string { return "InryeolChoi" }))
+	for _, page := range []struct {
+		path string
+		want bool
+	}{
+		{"/dev", true},
+		{"/dev/language", true},
+		{"/p/list-post", false},
+		{"/", false},
+	} {
+		const link = `href="/admin/data"`
+		if strings.Contains(get(t, anonymous, page.path).Body.String(), link) {
+			t.Errorf("%s: 익명 요청에 분류 관리 링크가 나갔다", page.path)
 		}
-		return ""
-	}))
-
-	check := func(path string, want bool) string {
-		t.Helper()
-		body := get(t, h, path).Body.String()
-		for _, marker := range []string{`id="category-rename"`, `/static/category-rename.js`} {
-			if strings.Contains(body, marker) != want {
-				t.Errorf("%s: %s 표시 여부가 %t이어야 한다", path, marker, want)
-			}
+		if got := strings.Contains(get(t, editor, page.path).Body.String(), link); got != page.want {
+			t.Errorf("%s: 분류 관리 링크 표시 여부가 %t이어야 한다", page.path, page.want)
 		}
-		return body
 	}
-	check("/dev/language", false)
-	loggedIn = true
-	body := check("/dev/language", true)
-	if !strings.Contains(body, `data-category-id="2" data-category-name="언어"`) {
-		t.Error("표지 글이 연결된 분류의 이름과 ID를 전달하지 않았다")
-	}
-	check("/dev", true)
-	check("/p/list-post", false)
-	check("/", false)
 }
 
 // **넘길 분류가 없는 화면에는 안 나온다.** 홈과 글 상세가 그렇다.
@@ -215,22 +172,6 @@ func TestNewPostLinkCarriesTheCategory(t *testing.T) {
 	}
 }
 
-// 글 상세에는 `편집`이 대신 있다. 새 글이 빠졌다고 손질할 길까지 사라지면 안 된다.
-func TestEditMenuStillStandsOnPosts(t *testing.T) {
-	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
-	body := get(t, h, "/p/list-post").Body.String()
-	if !strings.Contains(body, `class="edit-menu"`) {
-		t.Error("글 상세에 편집 커튼이 없다")
-	}
-	if !strings.Contains(body, `data-inline-edit="list-post"`) {
-		t.Error("고칠 대상이 안 실렸다")
-	}
-}
-
-// **로그인해야 그 버튼이 나온다.** 이 조건을 화면(HTML)으로만 확인하면
-// pagetools의 `.Editor` 검사가 한 겹 더 막아줘서, 서버가 로그인 여부를
-// 빼먹어도 테스트가 통과한다. 실제로 그 돌연변이가 안 잡혔다.
-// 그래서 판정을 직접 겨냥한다.
 func TestNewPostURLNeedsBothLoginAndCategory(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -249,32 +190,34 @@ func TestNewPostURLNeedsBothLoginAndCategory(t *testing.T) {
 	}
 }
 
-// 고칠 수 있는 화면에서는 **수식이 없어도** KaTeX를 받는다.
-//
-// 편집기는 작업 도구라 무엇을 칠지 미리 알 수 없다 — admin이 늘 받는 것과 같은
-// 판단이다. 이게 없으면 수식 하나 없던 글에 수식을 쓸 때 미리보기도, 커서 위의
-// 수식 상자도 아무것도 안 그린다.
-//
-// **읽는 사람에게는 안 나간다.** 그게 이 테스트의 나머지 절반이다 — 자산을
-// 페이지별로 가른 이유가 통째로 무의미해지면 안 된다.
-func TestEditableScreensLoadTheMathTools(t *testing.T) {
-	sqlDB := seedTestDB(t)
-	editor := handlerFor(t, sqlDB, WithEditor(func(*http.Request) string { return "InryeolChoi" }))
-	reader := handlerFor(t, sqlDB)
+func TestPublicPagesDoNotLoadWriteTools(t *testing.T) {
+	h := handlerFor(t, seedTestDB(t), WithEditor(func(*http.Request) string { return "InryeolChoi" }))
+	for _, path := range []string{"/", "/dev", "/dev/language", "/p/category-post"} {
+		body := get(t, h, path).Body.String()
+		for _, marker := range []string{
+			`data-inline-edit=`,
+			`id="category-rename"`,
+			`/inline-edit.js"`,
+			`/palette.js"`,
+			`/math-live.js"`,
+			`/category-rename.js"`,
+		} {
+			if strings.Contains(body, marker) {
+				t.Errorf("%s: 공개 화면에 편집 도구 %q가 나갔다", path, marker)
+			}
+		}
+	}
 
-	// 본문에 수식이 없는 글이다.
-	const path = "/p/category-post"
-	page := get(t, editor, path).Body.String()
-	if !strings.Contains(page, "npm/katex@") {
-		t.Errorf("고칠 수 있는 화면인데 KaTeX가 안 실렸다:\n%s", page)
+	body := get(t, h, "/p/category-post").Body.String()
+	for _, asset := range []string{"npm/katex@", "npm/@highlightjs/"} {
+		if strings.Contains(body, asset) {
+			t.Errorf("수식과 코드가 없는 글에 %q가 나갔다", asset)
+		}
 	}
-	if !strings.Contains(page, `src="/static/math-live.js"`) {
-		t.Errorf("커서 위 수식 상자 스크립트가 안 실렸다:\n%s", page)
-	}
-	if got := get(t, reader, path).Body.String(); strings.Contains(got, "npm/katex@") {
-		t.Errorf("읽는 사람에게도 KaTeX가 나갔다. 페이지별로 가른 것이 무의미해진다")
-	}
-	if got := get(t, reader, path).Body.String(); strings.Contains(got, "math-live.js") {
-		t.Errorf("읽는 사람에게 편집 도구가 나갔다")
+
+	for _, name := range []string{"inline-edit.js", "palette.js", "math-live.js", "category-rename.js"} {
+		if rec := get(t, h, "/static/"+name); rec.Code != http.StatusNotFound {
+			t.Errorf("공개 경로에서 %s가 응답한다: HTTP %d", name, rec.Code)
+		}
 	}
 }
