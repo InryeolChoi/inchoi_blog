@@ -129,6 +129,8 @@ type topic struct {
 	parentSlug string
 	slug       string
 	name       string
+	// late는 부모가 이번 실행의 이름 변경·이동 뒤에야 자리를 잡는 갈래다.
+	late bool
 }
 
 // topics는 사람이 정한 3단계 갈래다. 같은 부모 안에서는 적은 순서가 sort_order다.
@@ -148,6 +150,8 @@ var topics = []topic{
 	{parentSlug: "알고리즘-실전", slug: "bj-그래프-탐색", name: "그래프 탐색"},
 	{parentSlug: "알고리즘-실전", slug: "bj-누적-합", name: "누적 합"},
 	{parentSlug: "알고리즘-실전", slug: "bj-기하", name: "기하"},
+	// tooling(Git)에서 CI/CD를 갈랐다. 화면 순서는 internal/db/navigation.go가 정한다.
+	{parentSlug: "tooling", slug: "ci-cd", name: "CI/CD", late: true},
 }
 
 // groupDrops는 **사람이 만든 최상위 분류를 없애는 것**이다.
@@ -172,7 +176,8 @@ var groupRenames = []struct{ fromSlug, toSlug, toName string }{
 
 // renames는 옮기면서 이름도 바꾸는 카테고리다.
 var renames = []rename{
-	{fromName: "소프트스킬", toName: "tooling", toSlug: "tooling"},
+	// slug는 옛 주소와 화면 경로 규칙이 쓰므로 tooling 그대로다. CI/CD는 topics가 가른다.
+	{fromName: "소프트스킬", toName: "Git", toSlug: "tooling"},
 	// 핸즈온 책 정리가 사실상 이 블로그의 머신러닝 기초 이론이다. 원래 그 이름을
 	// 달고 있던 카테고리는 글이 열 편뿐이고 내용이 여기와 겹쳐서 없앴다.
 	{fromName: "핸즈온 머신러닝 2", toName: "머신러닝: 기초이론", toSlug: "머신러닝-기초이론"},
@@ -730,31 +735,40 @@ func applyGroups(sqlDB *sql.DB, cat *catalog) error {
 	// **부모의 깊이를 여기서 확인한다.** 3단계가 끝이라 부모가 2단계여야 하는데,
 	// 넘으면 002의 트리거가 막아준다 — 다만 그때 나오는 말은 "트리거가 거부했다"라
 	// 무엇이 잘못됐는지 알려주지 않는다. 여기서 먼저 보고 이름으로 말한다.
-	for _, t := range topics {
-		var parentID int64
-		var grandParent sql.NullInt64
-		err := tx.QueryRow(
-			`SELECT id, parent_id FROM categories WHERE slug = ?`, t.parentSlug).Scan(&parentID, &grandParent)
-		if err == sql.ErrNoRows {
-			return fmt.Errorf("갈래 %q의 부모 %q가 없다", t.slug, t.parentSlug)
+	addTopics := func(late bool) error {
+		for _, t := range topics {
+			if t.late != late {
+				continue
+			}
+			var parentID int64
+			var grandParent sql.NullInt64
+			err := tx.QueryRow(
+				`SELECT id, parent_id FROM categories WHERE slug = ?`, t.parentSlug).Scan(&parentID, &grandParent)
+			if err == sql.ErrNoRows {
+				return fmt.Errorf("갈래 %q의 부모 %q가 없다", t.slug, t.parentSlug)
+			}
+			if err != nil {
+				return fmt.Errorf("갈래 부모 조회(%s): %w", t.parentSlug, err)
+			}
+			if !grandParent.Valid {
+				return fmt.Errorf("갈래 %q의 부모 %q가 최상위다. 그 아래는 2단계라 갈래를 두면 3단계를 넘지 않지만, "+
+					"이 표는 3단계 갈래를 위한 것이라 부모가 2단계여야 한다", t.slug, t.parentSlug)
+			}
+			if _, err := tx.Exec(`
+				INSERT INTO categories (parent_id, name, slug, sort_order)
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT (slug) DO UPDATE SET
+					name       = excluded.name,
+					parent_id  = excluded.parent_id,
+					sort_order = excluded.sort_order`,
+				parentID, t.name, t.slug, topicOrder(t)); err != nil {
+				return fmt.Errorf("갈래 %q: %w", t.slug, err)
+			}
 		}
-		if err != nil {
-			return fmt.Errorf("갈래 부모 조회(%s): %w", t.parentSlug, err)
-		}
-		if !grandParent.Valid {
-			return fmt.Errorf("갈래 %q의 부모 %q가 최상위다. 그 아래는 2단계라 갈래를 두면 3단계를 넘지 않지만, "+
-				"이 표는 3단계 갈래를 위한 것이라 부모가 2단계여야 한다", t.slug, t.parentSlug)
-		}
-		if _, err := tx.Exec(`
-			INSERT INTO categories (parent_id, name, slug, sort_order)
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT (slug) DO UPDATE SET
-				name       = excluded.name,
-				parent_id  = excluded.parent_id,
-				sort_order = excluded.sort_order`,
-			parentID, t.name, t.slug, topicOrder(t)); err != nil {
-			return fmt.Errorf("갈래 %q: %w", t.slug, err)
-		}
+		return nil
+	}
+	if err := addTopics(false); err != nil {
+		return err
 	}
 
 	// 1c) 사람이 없애기로 한 카테고리를 **이름 변경보다 먼저** 지운다.
@@ -931,6 +945,9 @@ func applyGroups(sqlDB *sql.DB, cat *catalog) error {
 			return fmt.Errorf("%q를 %q 밑으로 이동: %w", mv.SourceName, mv.ToSlug, err)
 		}
 		handMoved++
+	}
+	if err := addTopics(true); err != nil {
+		return err
 	}
 
 	// 5) 사람이 만든 분류의 표지 글. notion_page_id가 멱등 키다.

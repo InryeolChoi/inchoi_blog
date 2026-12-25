@@ -80,6 +80,9 @@ type PostMove struct {
 
 // PostMoves는 사람이 정한 글 이동이다. 왜 옮기는지는 묶음마다 적어둔다.
 var PostMoves = []PostMove{
+	// tooling을 Git과 CI/CD로 나눴다. CI/CD 갈래는 regroup의 topics가 만든다.
+	{NotionPageID: "10e0901b-87f1-8037-8450-e3f1c2e42f07", ToSlug: "ci-cd", Title: "Github Action"},
+
 	// 웹 프로그래밍 직속 글 열둘. 분류가 없어지므로 갈 곳을 정해준다.
 	//
 	// **입구 글 다섯은 같은 이름의 하위 분류로 내려보내고 그 분류의 표지로 삼는다**

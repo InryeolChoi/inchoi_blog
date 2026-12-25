@@ -140,8 +140,15 @@ tooling은 노션 최상위가 그대로 한 갈래인데, `웹 프로그래밍`
 위 트리는 **이관용 원본**이다. 공개 화면과 Admin의 분류 경로는
 `internal/db/navigation.go`의 규칙을 공유한다. `/dev` 바로 아래에
 `리눅스-쉘`과 `tooling`이 모두 있으면 **개발 > 리눅스 & 쉘**에서 탐색한다.
-리눅스 표지의 본문 목록을 유지하고, tooling 표지와 그 하위 분류를 각각
-`/dev/리눅스-쉘`의 직속 자식으로 둔다. 트리 깊이는 3단계를 넘지 않는다.
+tooling과 그 하위 분류(CI/CD, 클라우드 탐구생활)를 각각 `/dev/리눅스-쉘`의 직속 자식으로
+두고 아이콘 카드로 편다. 순서는 CLI, 이론, 활용, Git, CI/CD, 클라우드이며 올라온 분류의
+순서는 저장된 `sort_order`가 아니라 `navigation.go`가 정한다. 카드가 있는 동안 리눅스 표지
+본문은 그리지 않고, 직속 글이 생기면 표지와 목록으로 돌아간다.
+
+`tooling` 분류는 slug를 유지한 채 이름이 `Git`이고, `Github Action`은 그 아래 `ci-cd`에 있다.
+운영 DB에는 `010_split_tooling.sql`이, 재이관에는 `cmd/regroup`(`renames`·`topics`)과
+`curation`(`PostMoves`·`toolingSplitEdits`)이 같은 결정을 적용한다.
+트리 깊이는 3단계를 넘지 않는다.
 기존 `/dev/tooling`과 하위 주소는 새 경로와 같은 내용을 직접 표시한다.
 구버전이 이미 반대 방향으로 보낸 301이 캐시될 수 있어 역방향 이동을 보내지 않는다.
 옛 주소의 Link 헤더와 HTML base는 새 경로를 가리키며 사이트맵은 새 경로만 싣는다.

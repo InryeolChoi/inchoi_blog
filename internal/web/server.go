@@ -530,12 +530,18 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	crumbList, basePath := crumbs(trail)
+	// 표지가 이미 펼친 하위 분류를 빼기 전에 전체 자식으로 카드를 만든다.
+	deck, err := deckFor(st, current, basePath, children, posts)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
 	// 표지 글이 있으면 본문을 목록 위에 펼친다. 소개처럼 목록이 아니라 글 자체가
 	// 그 분류의 알맹이인 경우가 있다. 한 번 더 눌러 들어가게 하지 않는다.
 	var cover renderedBody
 	var coverPost *Post
-	if current.CoverPostSlug != "" && !listOnlyCategory(current.Slug) {
+	if len(deck) == 0 && current.CoverPostSlug != "" && !listOnlyCategory(current.Slug) {
 		coverPost, err = st.PostBySlug(current.CoverPostSlug)
 		if err != nil {
 			s.fail(w, r, err)
@@ -561,11 +567,6 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	open, active := openTrail(trail)
-	deck, err := deckFor(st, current, basePath, children)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	if alias {
 		w.Header().Add("Link", "<"+basePath+`>; rel="canonical"`)
 	}

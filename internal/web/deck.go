@@ -15,6 +15,7 @@ import (
 // 둔다. 본문에 넣으면 `import -db`가 덮어써서 사라진다.
 
 const (
+	linuxSlug    = "리눅스-쉘"
 	projectSlug  = "project"
 	languageSlug = "프로그래밍-언어"
 	markupSlug   = "마크업-스타일링-표현식"
@@ -41,6 +42,7 @@ var deckSources = map[string]deckSource{
 	"algorithm": childDeck{},
 	"cs-theory": childDeck{},
 	"dev":       childDeck{},
+	linuxSlug:   childDeck{},
 	// Language는 하위 분류 둘을 그대로 편다. 그 두 장이 각자 제 갈래 카드로
 	// 이어지므로 카드가 세 층으로 이어지고, 어느 층에서도 같은 것이 두 벌로
 	// 나오지 않는다.
@@ -56,7 +58,12 @@ var deckSources = map[string]deckSource{
 // 바꾸는 childDeck에만 해당하는 조건이라 그쪽이 자기 눈으로 본다 —
 // `프로그래밍 언어`와 `마크업 / 스타일링 / 표현식`은 자식이 없는 말단
 // 분류이고, 카드의 재료는 자기 글의 원본 경로다.
-func deckFor(st *store, cat Category, basePath string, children []Category) ([]DeckCard, error) {
+func deckFor(st *store, cat Category, basePath string, children []Category, posts []PostSummary) ([]DeckCard, error) {
+	// 리눅스 표지는 하위 분류의 글만 안내한다. 직속 글이 추가되면
+	// 카드만으로는 그 글에 닿지 못하므로 원래 표지와 목록을 보여준다.
+	if cat.Slug == linuxSlug && len(posts) > 0 {
+		return nil, nil
+	}
 	source, ok := deckSources[cat.Slug]
 	if !ok {
 		return nil, nil
@@ -285,15 +292,50 @@ var cardArtBySlug = map[string]cardArt{
 			<path d="M36.5 24h4"/>
 		</svg>`),
 	},
-	"리눅스-쉘": {
+	linuxSlug: {
 		Blurb: "명령줄과 쉘 스크립트, 리눅스 시스템 관리부터 Git과 클라우드까지.",
 		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
 			<rect x="7" y="10" width="34" height="28" rx="3"/>
 			<path d="M14 20l6 5-6 5"/><path d="M24 30h10"/>
 		</svg>`),
 	},
+	"cli와-쉘-터미널": {
+		Blurb: "터미널과 쉘의 차이부터 Vim으로 파일을 편집하고 작업 환경을 꾸미는 법까지.",
+		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
+			<rect x="5" y="9" width="38" height="30" rx="3"/>
+			<path d="M5 17h38M12 23l5 5-5 5M23 33h10"/>
+		</svg>`),
+	},
+	"리눅스-이론": {
+		Blurb: "리눅스란 무엇일까? 운영체제로서 리눅스가 하는 일과 기본 개념.",
+		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
+			<path d="M24 13Q15 8 5 11v25q10-3 19 2 9-5 19-2V11q-10-3-19 2v25"/>
+			<path d="M11 18q4-1 8 1M11 25q4-1 8 1M29 19q4-2 8-1M29 26q4-2 8-1"/>
+		</svg>`),
+	},
+	"리눅스-활용": {
+		Blurb: "SSH로 원격 서버에 접속하고 스왑 메모리를 설정하는 방법.",
+		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
+			<rect x="7" y="8" width="34" height="13" rx="2"/>
+			<rect x="7" y="27" width="34" height="13" rx="2"/>
+			<path d="M13 14.5h1m6 0h9M13 33.5h1m6 0h9"/>
+		</svg>`),
+	},
+	"클라우드-탐구생활": {
+		Blurb: "클라우드에서 가상 머신을 만들고 방화벽과 원격 개발 환경을 설정하는 과정.",
+		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
+			<path d="M14 37a10 10 0 0 1-1-20 13 13 0 0 1 25 4 8 8 0 0 1-2 16H14z"/>
+		</svg>`),
+	},
+	"ci-cd": {
+		Blurb: "GitHub Actions로 빌드와 배포를 자동화하는 법.",
+		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
+			<path d="M39 20a16 16 0 0 0-29-4M9 28a16 16 0 0 0 29 4"/>
+			<path d="M9 8v9h9M39 40v-9h-9"/>
+		</svg>`),
+	},
 	"tooling": {
-		Blurb: "Git과 개발 도구. 코드 밖에서 손이 가는 것들.",
+		Blurb: "Git으로 변경 이력을 관리하고 GitHub에서 이슈와 PR로 협업하는 법.",
 		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
 			<path d="M31 9a9 9 0 0 0-11 11L9 31a3.5 3.5 0 0 0 5 5l11-11A9 9 0 0 0 36 14l-5 5-4-4 5-5z"/>
 		</svg>`),
