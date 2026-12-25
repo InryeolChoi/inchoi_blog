@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/inryeol/blog/internal/db"
 )
 
 // Category는 목록에 보여줄 카테고리 한 줄이다.
@@ -47,6 +49,8 @@ type PostSummary struct {
 	CreatedAt sql.NullTime
 	// ManualOrder는 작성 시각이 같거나 없는 글에 적용하는 수동 순서다.
 	ManualOrder bool
+	// network는 이관 경로가 아닌 현재 분류로 정한다.
+	network bool
 	// OriginalPath는 노션에서 이 글이 있던 경로다(`A > B > 제목`).
 	// **categorize가 평평하게 만든 층이 여기 남아 있다** — 카테고리 화면이
 	// 그걸로 목록을 다시 묶는다(pathtree.go).
@@ -170,9 +174,9 @@ func (s *store) subtreePostCount() string {
 	return `
 	(SELECT count(*) FROM posts p WHERE ` + s.notHidden("p") + ` AND p.category_id IN (
 		WITH RECURSIVE sub(id) AS (
-			SELECT c2.id FROM categories c2 WHERE c2.id = c.id
+			SELECT c2.id FROM nav_categories c2 WHERE c2.id = c.id
 			UNION ALL
-			SELECT k.id FROM categories k JOIN sub ON k.parent_id = sub.id
+			SELECT k.id FROM nav_categories k JOIN sub ON k.parent_id = sub.id
 		) SELECT id FROM sub
 	))`
 }
@@ -219,9 +223,9 @@ func (s *store) scanCategories(rows *sql.Rows) ([]Category, error) {
 
 // TopCategories는 최상위 카테고리를 sort_order 순으로 돌려준다.
 func (s *store) TopCategories() ([]Category, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `, ` + s.coverSlug() + `, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.parent_id IS NULL AND ` + s.visibleCategory() + `
 		ORDER BY c.sort_order, c.name`)
 	if err != nil {
@@ -232,9 +236,9 @@ func (s *store) TopCategories() ([]Category, error) {
 
 // ChildCategories는 주어진 카테고리의 바로 아래 자식들을 돌려준다.
 func (s *store) ChildCategories(parentID int64) ([]Category, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE+`
 		SELECT c.id, c.name, c.slug, c.parent_id, `+s.subtreePostCount()+`, `+s.coverSlug()+`, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.parent_id = ? AND `+s.visibleCategory()+`
 		ORDER BY c.sort_order, c.name`, parentID)
 	if err != nil {
@@ -246,15 +250,15 @@ func (s *store) ChildCategories(parentID int64) ([]Category, error) {
 // CategoryBySlug는 slug로 카테고리를 찾는다. 부모까지 맞는지 함께 확인해서
 // /a/b 경로의 b가 정말 a의 자식일 때만 찾히게 한다.
 func (s *store) CategoryBySlug(slug string, parentID sql.NullInt64) (*Category, error) {
-	q := `
+	q := db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `, ` + s.coverSlug() + `, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.slug = ? AND c.parent_id IS NULL`
 	args := []any{slug}
 	if parentID.Valid {
-		q = `
+		q = db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `, ` + s.coverSlug() + `, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.slug = ? AND c.parent_id = ?`
 		args = append(args, parentID.Int64)
 	}
@@ -275,7 +279,13 @@ func (s *store) CategoryBySlug(slug string, parentID sql.NullInt64) (*Category, 
 
 // postColumns는 목록 한 줄에 필요한 컬럼이다.
 const postColumns = `p.id, p.parent_id, p.slug, p.title, p.status, p.visibility, p.sort_order,
-	       p.original_created_at, p.sort_order_manual, p.original_path`
+	       p.original_created_at, p.sort_order_manual, p.original_path,
+	       COALESCE(p.category_id IN (
+	           SELECT c.id FROM categories c
+	           JOIN categories net ON c.id = net.id OR c.parent_id = net.id
+	           JOIN categories root ON root.id = net.parent_id
+	           WHERE root.slug = 'cs-theory' AND root.parent_id IS NULL AND net.slug = '네트워크'
+	       ), 0)`
 
 func scanPostSummaries(rows *sql.Rows) ([]PostSummary, error) {
 	defer rows.Close()
@@ -283,7 +293,7 @@ func scanPostSummaries(rows *sql.Rows) ([]PostSummary, error) {
 	for rows.Next() {
 		var p PostSummary
 		if err := rows.Scan(&p.ID, &p.ParentID, &p.Slug, &p.Title, &p.Status, &p.Visibility,
-			&p.SortOrder, &p.CreatedAt, &p.ManualOrder, &p.OriginalPath); err != nil {
+			&p.SortOrder, &p.CreatedAt, &p.ManualOrder, &p.OriginalPath, &p.network); err != nil {
 			return nil, fmt.Errorf("글 스캔: %w", err)
 		}
 		out = append(out, p)
@@ -291,7 +301,7 @@ func scanPostSummaries(rows *sql.Rows) ([]PostSummary, error) {
 	return out, rows.Err()
 }
 
-// PostsInCategory는 카테고리의 직속 글을 최신순으로 돌려준다.
+// PostsInCategory는 카테고리의 직속 글을 공개 목록 순서로 돌려준다.
 // 표지 글은 빼고 parent_id로 하위 글을 묶는다.
 func (s *store) PostsInCategory(categoryID int64) ([]PostSummary, error) {
 	rows, err := s.db.Query(`
@@ -517,11 +527,45 @@ func comparePostDates(a, b sql.NullTime) int {
 	return 0
 }
 
-// sortPosts는 원본 작성일 내림차순이다. 작성 시각이 같거나 모두 없으면
-// 수동 순서, 제목 앞 번호, 제목 자연 정렬을 차례로 적용한다.
+// 네트워크 교재의 장·절(2장, 2.1), 목차(2.)와 상태 코드 범위(200-299).
+// 다른 분류의 동률 판정에 쓰는 postNumber 규칙과 구분한다.
+var networkNumber = regexp.MustCompile(`^\s*(\d+(?:[.-]\d+)*)(?:[장절.):：]|\s|$)`)
+
+func chapter(title string, network bool) string {
+	if network {
+		if m := networkNumber.FindStringSubmatch(title); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+func compareChapters(x, y string) int {
+	if x == "" && y != "" {
+		return 1
+	}
+	if x != "" && y == "" {
+		return -1
+	}
+	if x == y {
+		return 0
+	}
+	return naturalCompare(x, y)
+}
+
+// 편집기에서 순서를 바꿀 수 있는 글도 이 두 기준이 같아야 한다.
+func comparePostPriority(a, b PostSummary) int {
+	if cmp := compareChapters(chapter(a.Title, a.network), chapter(b.Title, b.network)); cmp != 0 {
+		return cmp
+	}
+	return comparePostDates(a.CreatedAt, b.CreatedAt)
+}
+
+// sortPosts는 네트워크 교재의 번호를 먼저 보고 작성일 내림차순으로 정렬한다.
+// 동률이면 수동 순서, 제목 앞 번호, 제목 자연 정렬을 차례로 적용한다.
 func sortPosts(in []PostSummary) {
 	sort.SliceStable(in, func(i, j int) bool {
-		if cmp := comparePostDates(in[i].CreatedAt, in[j].CreatedAt); cmp != 0 {
+		if cmp := comparePostPriority(in[i], in[j]); cmp != 0 {
 			return cmp < 0
 		}
 		if in[i].ManualOrder != in[j].ManualOrder {
@@ -602,7 +646,7 @@ func nestPosts(flat []PostSummary) []PostSummary {
 	return out
 }
 
-// ChildPosts는 글의 직속 하위 글을 최신순으로 돌려준다.
+// ChildPosts는 글의 직속 하위 글을 공개 목록 순서로 돌려준다.
 // 카테고리가 달라도 포함한다. 계층은 카테고리와 별개다.
 func (s *store) ChildPosts(postID int64) ([]PostSummary, error) {
 	rows, err := s.db.Query(`
@@ -650,7 +694,7 @@ func (s *store) PostAncestors(postID int64) ([]PostSummary, error) {
 		var p PostSummary
 		var depth int
 		if err := rows.Scan(&p.ID, &p.ParentID, &p.Slug, &p.Title, &p.Status, &p.Visibility,
-			&p.SortOrder, &p.CreatedAt, &p.ManualOrder, &p.OriginalPath, &depth); err != nil {
+			&p.SortOrder, &p.CreatedAt, &p.ManualOrder, &p.OriginalPath, &p.network, &depth); err != nil {
 			return nil, fmt.Errorf("상위 글 스캔: %w", err)
 		}
 		out = append(out, p)
@@ -693,12 +737,12 @@ func (s *store) PostBySlug(slug string) (*Post, error) {
 
 // CategoryTrail은 최상위부터 주어진 카테고리까지의 경로를 돌려준다.
 func (s *store) CategoryTrail(categoryID int64) ([]Category, error) {
-	rows, err := s.db.Query(`
-		WITH RECURSIVE up(id, name, slug, parent_id, depth) AS (
-			SELECT id, name, slug, parent_id, 0 FROM categories WHERE id = ?
+	rows, err := s.db.Query(db.NavigationCTE+`
+		, up(id, name, slug, parent_id, depth) AS (
+			SELECT id, name, slug, parent_id, 0 FROM nav_categories WHERE id = ?
 			UNION ALL
 			SELECT c.id, c.name, c.slug, c.parent_id, up.depth + 1
-			FROM categories c JOIN up ON c.id = up.parent_id
+			FROM nav_categories c JOIN up ON c.id = up.parent_id
 		)
 		SELECT id, name, slug, parent_id FROM up ORDER BY depth DESC`, categoryID)
 	if err != nil {
@@ -801,7 +845,7 @@ func (s *store) InlineDBGroups(ownerPath string) (map[string][]PostSummary, erro
 	for rows.Next() {
 		var p PostSummary
 		if err := rows.Scan(&p.ID, &p.ParentID, &p.Slug, &p.Title, &p.Status, &p.Visibility,
-			&p.SortOrder, &p.CreatedAt, &p.ManualOrder, &p.OriginalPath); err != nil {
+			&p.SortOrder, &p.CreatedAt, &p.ManualOrder, &p.OriginalPath, &p.network); err != nil {
 			return nil, fmt.Errorf("인라인 데이터베이스 스캔: %w", err)
 		}
 		rest := strings.Split(strings.TrimPrefix(p.OriginalPath.String, prefix), " > ")
@@ -846,11 +890,11 @@ func (s *store) InlineDBGroups(ownerPath string) (map[string][]PostSummary, erro
 // 이름이 아니라 실제 글로 따진다 — 같은 이름이라도 분류 쪽에 더 많은 글이
 // 달려 있으면 그건 겹친 게 아니다.
 func (s *store) CategorySubtreePostSlugs(categoryID int64) (map[string]bool, error) {
-	rows, err := s.db.Query(`
-		WITH RECURSIVE sub(id) AS (
-			SELECT id FROM categories WHERE id = ?
+	rows, err := s.db.Query(db.NavigationCTE+`
+		, sub(id) AS (
+			SELECT id FROM nav_categories WHERE id = ?
 			UNION ALL
-			SELECT k.id FROM categories k JOIN sub ON k.parent_id = sub.id
+			SELECT k.id FROM nav_categories k JOIN sub ON k.parent_id = sub.id
 		)
 		SELECT p.slug FROM posts p
 		 WHERE `+s.notHidden("p")+` AND p.category_id IN (SELECT id FROM sub)`, categoryID)
@@ -894,9 +938,9 @@ type NavCategory struct {
 // 순서는 목록 페이지와 같은 규칙(sort_order, name)이다. 두 곳이 다르면 같은
 // 분류가 화면마다 다른 자리에 있게 된다.
 func (s *store) NavTree() ([]NavCategory, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `
-		FROM categories c
+		FROM nav_categories c
 		WHERE ` + s.visibleCategory() + `
 		ORDER BY c.sort_order, c.name`)
 	if err != nil {
@@ -1053,7 +1097,12 @@ func (s *store) SubBranches(p *Post, linked map[string]bool) ([]PostBranch, erro
 		sortPosts(posts)
 		out = append(out, PostBranch{Name: name, Posts: posts})
 	}
-	slices.SortFunc(out, func(a, b PostBranch) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b PostBranch) int {
+		if cmp := compareChapters(chapter(a.Name, a.Posts[0].network), chapter(b.Name, b.Posts[0].network)); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
 	if len(out) == 0 {
 		return nil, nil
 	}
@@ -1143,15 +1192,15 @@ func (s *store) SitemapEntries() ([]SitemapEntry, error) {
 
 	// 분류는 경로가 조상까지 이어져야 주소가 된다(`/dev/language/…`).
 	// 카테고리는 3단계가 끝이라 재귀 CTE로 위에서부터 이어 붙인다.
-	crows, err := s.db.Query(`
-		WITH RECURSIVE tree(id, path) AS (
-			SELECT id, '/' || slug FROM categories WHERE parent_id IS NULL
+	crows, err := s.db.Query(db.NavigationCTE + `
+		, tree(id, path) AS (
+			SELECT id, '/' || slug FROM nav_categories WHERE parent_id IS NULL
 			UNION ALL
 			SELECT c.id, tree.path || '/' || c.slug
-			FROM categories c JOIN tree ON c.parent_id = tree.id
+			FROM nav_categories c JOIN tree ON c.parent_id = tree.id
 		)
 		SELECT tree.path
-		FROM tree JOIN categories c ON c.id = tree.id
+		FROM tree JOIN nav_categories c ON c.id = tree.id
 		WHERE ` + s.visibleCategory() + `
 		ORDER BY tree.path`)
 	if err != nil {
@@ -1167,4 +1216,21 @@ func (s *store) SitemapEntries() ([]SitemapEntry, error) {
 		out = append(out, SitemapEntry{Path: path})
 	}
 	return out, crows.Err()
+}
+
+// legacyLinuxPath는 통합 전 실제로 존재했던 경로만 옮긴다.
+// 예컨대 tooling의 기존 자식은 Linux 아래에서 열리던 주소가 아니다.
+func (s *store) legacyLinuxPath(child string) (string, error) {
+	var exists bool
+	err := s.db.QueryRow(db.NavigationCTE+`
+		SELECT EXISTS (SELECT 1 FROM dev_tools d WHERE ? = '' OR EXISTS (
+			SELECT 1 FROM categories c WHERE c.parent_id = d.linux_id AND c.slug = ?
+		))`, child, child).Scan(&exists)
+	if err != nil || !exists {
+		return "", err
+	}
+	if child == "" {
+		child = "리눅스-쉘"
+	}
+	return "/dev/tooling/" + url.PathEscape(child), nil
 }
