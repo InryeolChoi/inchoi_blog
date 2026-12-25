@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNetworkOrder(t *testing.T) {
@@ -108,5 +109,22 @@ func TestNetworkPathOrder(t *testing.T) {
 				t.Errorf("상태 코드 %d = %q", j, n.Name())
 			}
 		}
+	}
+}
+
+func TestNetworkNumberBeforeColon(t *testing.T) {
+	for _, colon := range []string{":", "："} {
+		t.Run(colon, func(t *testing.T) {
+			want := []string{"2.1" + colon + " 소개", "2.2" + colon + " 실습", "2.10" + colon + " 복습", "100-199" + colon + " 정보 응답", "200-299" + colon + " 성공 응답", "부록"}
+			posts := summaries(want...)
+			for i := range posts {
+				posts[i].network = true
+				posts[i].CreatedAt = sql.NullTime{Time: time.Unix(int64(i), 0), Valid: true}
+			}
+			sortPosts(posts)
+			if got := titlesOf(posts); got != strings.Join(want, " | ") {
+				t.Errorf("번호 대신 날짜순으로 표시됐다 %s", got)
+			}
+		})
 	}
 }

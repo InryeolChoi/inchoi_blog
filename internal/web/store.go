@@ -527,7 +527,7 @@ func comparePostDates(a, b sql.NullTime) int {
 
 // 네트워크 교재의 장·절(2장, 2.1), 목차(2.)와 상태 코드 범위(200-299).
 // 다른 분류의 동률 판정에 쓰는 postNumber 규칙과 구분한다.
-var networkNumber = regexp.MustCompile(`^\s*(\d+(?:[.-]\d+)*)(?:[장절.)]|\s|$)`)
+var networkNumber = regexp.MustCompile(`^\s*(\d+(?:[.-]\d+)*)(?:[장절.):：]|\s|$)`)
 
 func chapter(title string, network bool) string {
 	if network {
