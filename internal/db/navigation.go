@@ -5,7 +5,7 @@ package db
 // tooling 바로 아래에 나란히 둔다. 3단계 깊이와 기존 글·표지 ID를 유지한다.
 // 글 공개 여부는 각 store에서, 삭제 가능 여부는 원본 categories에서 판단한다.
 const NavigationCTE = `WITH RECURSIVE dev_tools AS (
-    SELECT l.id AS linux_id, t.id AS tooling_id
+    SELECT d.id AS dev_id, l.id AS linux_id, t.id AS tooling_id
     FROM categories d
     JOIN categories l ON l.parent_id = d.id AND l.slug = '리눅스-쉘'
     JOIN categories t ON t.parent_id = d.id AND t.slug = 'tooling'

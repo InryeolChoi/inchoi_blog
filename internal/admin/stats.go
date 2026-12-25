@@ -55,8 +55,7 @@ type CategoryStat struct {
 	Posts     int    `json:"posts"`
 	Drafts    int    `json:"drafts"`
 	BodyBytes int    `json:"bodyBytes"`
-	// Children은 하위 분류 수다. 0이고 Posts도 0이면 화면이 지우기 버튼을 낸다
-	// — 실제로 지울 수 있는지는 그래도 서버가 다시 확인한다(store.deleteCategory).
+	// Children은 화면 경로의 하위 분류 수다. 삭제 영향은 원본 관계를 따로 확인한다.
 	Children int `json:"children"`
 }
 
@@ -135,7 +134,7 @@ func (s *store) stats() (*Stats, error) {
 		       count(p.id),
 		       coalesce(sum(p.status = 'draft'), 0),
 		       coalesce(sum(length(p.body)), 0),
-		       (SELECT count(*) FROM categories ch WHERE ch.parent_id = c.id)
+		       (SELECT count(*) FROM nav_categories ch WHERE ch.parent_id = c.id)
 		FROM nav_categories c
 		LEFT JOIN nav_categories pa ON pa.id = c.parent_id
 		LEFT JOIN nav_categories g  ON g.id  = pa.parent_id
