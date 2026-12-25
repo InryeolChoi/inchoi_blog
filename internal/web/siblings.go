@@ -79,6 +79,20 @@ func SiblingOrder(db *sql.DB, slug string) (SiblingList, error) {
 	if err != nil {
 		return SiblingList{}, err
 	}
+	children, err := st.ChildCategories(cat.ID)
+	if err != nil {
+		return SiblingList{}, err
+	}
+	// 목록 자체를 안 그리는 화면이 둘 있다(category.html의 `not (or .Deck .Bundles)`).
+	// basePath는 링크를 만드는 데만 쓰이므로 여기서 답을 바꾸지 않는다.
+	deck, err := deckFor(st, *cat, basePath, children, posts)
+	if err != nil {
+		return SiblingList{}, err
+	}
+	if len(deck) > 0 {
+		return SiblingList{Reason: "이 분류는 갈래 카드만 보여준다. 화면에 글 목록이 없어서 정할 순서도 없다."}, nil
+	}
+
 	// 표지 본문이 이미 안내한 글은 화면의 목록에서 빠진다(handleCategory와 같다).
 	// **본문을 그릴 필요는 없다** — 어느 글을 가리키는지는 resolveBody가 이미 안다.
 	var lists map[string][]PostSummary
@@ -97,19 +111,6 @@ func SiblingOrder(db *sql.DB, slug string) (SiblingList, error) {
 		}
 	}
 
-	children, err := st.ChildCategories(cat.ID)
-	if err != nil {
-		return SiblingList{}, err
-	}
-	// 목록 자체를 안 그리는 화면이 둘 있다(category.html의 `not (or .Deck .Bundles)`).
-	// basePath는 링크를 만드는 데만 쓰이므로 여기서 답을 바꾸지 않는다.
-	deck, err := deckFor(st, *cat, basePath, children)
-	if err != nil {
-		return SiblingList{}, err
-	}
-	if len(deck) > 0 {
-		return SiblingList{Reason: "이 분류는 갈래 카드만 보여준다. 화면에 글 목록이 없어서 정할 순서도 없다."}, nil
-	}
 	if len(bundlesFor(cat.Slug, children, posts, basePath)) > 0 {
 		return SiblingList{Reason: "이 분류는 사람이 정한 묶음으로 그린다(internal/web/bundle.go). 순서도 거기서 정해진다."}, nil
 	}

@@ -83,3 +83,46 @@ func TestLinuxWithoutTooling(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxCardsBeforeCover(t *testing.T) {
+	db := testDB(t)
+	exec := execer(t, db)
+	exec(`INSERT INTO categories(id,parent_id,name,slug) VALUES
+	 (1,NULL,'개발','dev'),(2,1,'tooling','tooling'),(3,1,'리눅스 & 쉘','리눅스-쉘'),
+	 (4,2,'클라우드 탐구생활','클라우드-탐구생활'),(5,3,'CLI와 쉘, 터미널','cli와-쉘-터미널'),
+	 (6,3,'리눅스 이론','리눅스-이론'),(7,3,'리눅스 활용','리눅스-활용')`)
+	exec(`INSERT INTO posts(id,category_id,title,slug,body,created_at,updated_at,source,status,visibility) VALUES
+	 (1,3,'Linux','linux','[CLI](/p/cli)',datetime('now'),datetime('now'),'native','unlisted','public'),
+	 (2,5,'CLI','cli','터미널',datetime('now'),datetime('now'),'native','published','public'),
+	 (3,5,'숨김','secret','숨김',datetime('now'),datetime('now'),'native','published','private'),
+	 (4,5,'초안','draft','초안',datetime('now'),datetime('now'),'native','draft','public')`)
+	exec("UPDATE categories SET cover_post_id=1 WHERE id=3")
+	h := handlerFor(t, db)
+	root := "/dev/" + url.PathEscape("리눅스-쉘")
+	for _, path := range []string{root, "/dev/tooling/" + url.PathEscape("리눅스-쉘")} {
+		main := mainOf(t, get(t, h, path).Body.String())
+		for _, class := range []string{"deck-card", "deck-name", "deck-icon", "deck-blurb", "deck-count"} {
+			if n := strings.Count(main, `class="`+class+`"`); n != 5 {
+				t.Fatalf("%s %s = %d", path, class, n)
+			}
+		}
+		for _, slug := range []string{"tooling", "클라우드-탐구생활", "cli와-쉘-터미널", "리눅스-이론", "리눅스-활용"} {
+			link := root + "/" + url.PathEscape(slug)
+			if strings.Count(main, `href="`+link+`"`) != 1 || get(t, h, link).Code != 200 {
+				t.Errorf("카드 연결 실패: %s", link)
+			}
+		}
+		if strings.Contains(main, "<article>") || strings.Contains(main, "listbox") || strings.Count(main, `data-count="1"`) != 1 || strings.Count(main, `data-count="0"`) != 4 {
+			t.Error("표지 중복 또는 공개 글 수 오류")
+		}
+	}
+	if !strings.Contains(mainOf(t, get(t, h, "/p/linux").Body.String()), `href="/p/cli"`) {
+		t.Error("원래 표지 글에 접근할 수 없다")
+	}
+	// 카드에 포함되지 않는 직속 글을 새로 작성하면 글 목록도 볼 수 있어야 한다.
+	exec(`INSERT INTO posts(category_id,title,slug,body,created_at,updated_at,source,status) VALUES
+	 (3,'새 글','extra','새 글',datetime('now'),datetime('now'),'native','published')`)
+	if !strings.Contains(mainOf(t, get(t, h, root).Body.String()), `href="/p/extra"`) {
+		t.Error("직속 글이 사라졌다")
+	}
+}
