@@ -1,10 +1,10 @@
 # Blog Modernization 인수인계
 
-[상위 이슈 #5](https://github.com/InryeolChoi/inchoi_blog/issues/5)와 [검증·PR 표](WORK_PROGRESS.md)를 함께 본다. 2026-12-25 KST 기준으로 main은 2d6cff7, 작업 브랜치는 모두 별도다. 운영 접속이나 데이터 변경은 없었다.
+[상위 이슈 #5](https://github.com/InryeolChoi/inchoi_blog/issues/5)와 [검증·PR 표](WORK_PROGRESS.md)를 함께 본다. 작업 기준은 2d6cff7이다. 운영 접속이나 데이터 변경은 없었다.
 
 ## 재개 위치
 
-- 문서 브랜치 docs/issue-5-modernization, 통합 브랜치 test/issue-5-integration. 기능 통합 effb292에 브라우저 검사까지 합친 커밋은 1be1c8e다. 통합 브랜치는 검증용이다. 병합은 이슈별 PR에서 진행한다.
+- 문서 브랜치 docs/issue-5-modernization, 통합 브랜치 test/issue-5-integration. 기능 통합 effb292에 브라우저 검사까지 합친 커밋은 1be1c8e다. 최종 병합은 문서까지 포함한 통합 PR에서 한 번에 진행한다. 개별 PR의 변경을 중복 적용하지 않는다.
 - 로컬은 /tmp/blog-m번호와 /tmp/blog-integration이다. 임시 경로는 재부팅 뒤 사라질 수 있다. git worktree list와 git status -sb부터 확인한다. 경로가 없으면 git fetch origin 후 해당 원격 브랜치의 새 작업 트리를 만든다. 미커밋 변경을 지우거나 기존 브랜치를 강제로 이동하지 않는다.
 - 첫 확인은 실제 글을 수정하지 않고 임시 DB에 합성 글을 만들어 원문과 블록을 오가는 것이다. macOS에서는 Alt가 Option이다. Alt+위/아래로 이동, Alt+Shift+아래로 복제한다. 원문을 바꾸고 블록 모드로 돌아가면 블록 실행 취소 이력이 새로 시작한다. 원문 파일은 본문만 포함하고 기존 raw HTML을 허용하므로 신뢰하는 파일만 사용한다.
 

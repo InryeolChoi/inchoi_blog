@@ -1,6 +1,6 @@
 # Blog Modernization 검증과 병합 순서
 
-[상위 이슈](https://github.com/InryeolChoi/inchoi_blog/issues/5) · 기준 2d6cff7 · 기능 통합 effb292 · 2026-12-25 KST. 아래는 검토용 PR이며 main과 운영에는 반영하지 않았다. 최신 상태는 gh pr list와 git worktree list로 대조한다.
+[상위 이슈](https://github.com/InryeolChoi/inchoi_blog/issues/5) · 기준 2d6cff7 · 기능 통합 effb292 · 2026-12-25 KST. 아래 PR의 커밋을 통합 PR에 포함했다. 운영 배포는 별도다. 최신 상태는 gh pr list와 git worktree list로 대조한다.
 
 |이슈|PR|브랜치|검증한 변경|
 |---|---|---|---|
@@ -15,7 +15,7 @@
 |[#21](https://github.com/InryeolChoi/inchoi_blog/issues/21)|[#28](https://github.com/InryeolChoi/inchoi_blog/pull/28)|feat/issue-21-ai-selection|원문에서 선택한 부분만 AI 수정 요청|
 |[#29](https://github.com/InryeolChoi/inchoi_blog/issues/29)|[#30](https://github.com/InryeolChoi/inchoi_blog/pull/30)|test/issue-29-browser|임시 서버 브라우저 검사|
 
-위 순서를 권한다. #23과 #24로 분류와 원문 편집을 확보한 뒤 #25를 적용한다. #27은 #18, #28은 #24가 기준이다. 선행 PR 병합 후 두 PR의 base가 main인지, 선행 커밋이 diff에 다시 나타나지 않는지 확인한다. #30은 기능을 모두 통합한 바이너리가 필요하다. 문서는 마지막에 검토한다.
+최종 병합 단위는 test/issue-5-integration에서 main으로 보내는 통합 PR이다. #27은 #18, #28은 #24를 기반으로 작성했다. 통합 PR에 원본 커밋을 모두 포함해 선행 관계를 유지했다. #30 검사는 전체 기능을 포함한 바이너리에서 실행한다. 이번 병합만 자동 배포를 생략하며 이후 main 푸시는 기존대로 배포를 시작한다.
 
 ## 실제 검증
 
