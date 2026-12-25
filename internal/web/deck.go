@@ -327,6 +327,13 @@ var cardArtBySlug = map[string]cardArt{
 			<path d="M14 37a10 10 0 0 1-1-20 13 13 0 0 1 25 4 8 8 0 0 1-2 16H14z"/>
 		</svg>`),
 	},
+	"ci-cd": {
+		Blurb: "GitHub Actions로 빌드와 배포를 자동화하는 법.",
+		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">
+			<path d="M39 20a16 16 0 0 0-29-4M9 28a16 16 0 0 0 29 4"/>
+			<path d="M9 8v9h9M39 40v-9h-9"/>
+		</svg>`),
+	},
 	"tooling": {
 		Blurb: "Git으로 변경 이력을 관리하고 GitHub에서 이슈와 PR로 협업하는 법.",
 		Icon: template.HTML(`<svg viewBox="0 0 48 48" aria-hidden="true">

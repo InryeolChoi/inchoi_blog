@@ -11,7 +11,13 @@ const NavigationCTE = `WITH RECURSIVE dev_tools AS (
     JOIN categories t ON t.parent_id = d.id AND t.slug = 'tooling'
     WHERE d.slug = 'dev' AND d.parent_id IS NULL
 ), nav_categories AS MATERIALIZED (
-    SELECT c.id, c.name, c.slug, c.sort_order, c.cover_post_id, c.source_name,
+    SELECT c.id, c.name, c.slug,
+           -- 올라온 분류는 리눅스의 원래 자식 뒤에 Git, CI/CD, 나머지 순으로 선다.
+           CASE WHEN c.id = p.tooling_id THEN 1000
+                WHEN c.parent_id = p.tooling_id
+                THEN CASE c.slug WHEN 'ci-cd' THEN 1001 ELSE 1002 + c.sort_order END
+                ELSE c.sort_order END AS sort_order,
+           c.cover_post_id, c.source_name,
            CASE WHEN c.id = p.tooling_id OR c.parent_id = p.tooling_id
                 THEN p.linux_id ELSE c.parent_id END AS parent_id
     FROM categories c LEFT JOIN dev_tools p ON 1

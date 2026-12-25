@@ -27,6 +27,7 @@ var BodyEdits = concatBodyEdits(
 	virtualizationCoverEdits,
 	osStubEdits,
 	softWrapEdits,
+	toolingSplitEdits,
 )
 
 // concatBodyEdits는 묶음들을 순서대로 이어 붙인다.
