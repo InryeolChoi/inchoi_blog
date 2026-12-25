@@ -3,6 +3,8 @@ package web
 import (
 	"database/sql"
 	"fmt"
+
+	"github.com/inryeol/blog/internal/db"
 )
 
 // 편집기의 `형제 순서` 패널이 볼 목록을 만든다.
@@ -139,9 +141,9 @@ func SiblingOrder(db *sql.DB, slug string) (SiblingList, error) {
 // CategoryTrail은 id·이름·slug만 채우는데, pathTree는 `source_name`을 닻으로
 // 쓰고 표지 판정에는 `cover_post_id`가 필요하다.
 func (s *store) categoryByID(id int64) (*Category, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE+`
 		SELECT c.id, c.name, c.slug, c.parent_id, `+s.subtreePostCount()+`, `+s.coverSlug()+`, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.id = ?`, id)
 	if err != nil {
 		return nil, fmt.Errorf("카테고리 조회(%d): %w", id, err)

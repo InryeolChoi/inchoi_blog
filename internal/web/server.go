@@ -488,6 +488,20 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	st := s.viewFor(r)
+	if r.PathValue("l1") == "dev" && r.PathValue("l2") == "리눅스-쉘" {
+		target, err := st.legacyLinuxPath(r.PathValue("l3"))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if target != "" {
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusMovedPermanently)
+			return
+		}
+	}
 	var trail []Category
 	var parentID sql.NullInt64
 	for _, slug := range slugs {

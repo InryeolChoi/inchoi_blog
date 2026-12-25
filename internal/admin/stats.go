@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
+
+	"github.com/inryeol/blog/internal/db"
 )
 
 // 데이터 보기 — **이 아카이브가 지금 어떤 상태인지 한 화면에서 본다.**
@@ -127,16 +129,16 @@ func (s *store) stats() (*Stats, error) {
 	}
 
 	// 분류별. 경로는 3단계까지라 재귀 없이 두 번 조인하면 된다.
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE + `
 		SELECT c.id, c.name,
 		       coalesce(g.name || ' > ', '') || coalesce(pa.name || ' > ', '') || c.name,
 		       count(p.id),
 		       coalesce(sum(p.status = 'draft'), 0),
 		       coalesce(sum(length(p.body)), 0),
 		       (SELECT count(*) FROM categories ch WHERE ch.parent_id = c.id)
-		FROM categories c
-		LEFT JOIN categories pa ON pa.id = c.parent_id
-		LEFT JOIN categories g  ON g.id  = pa.parent_id
+		FROM nav_categories c
+		LEFT JOIN nav_categories pa ON pa.id = c.parent_id
+		LEFT JOIN nav_categories g  ON g.id  = pa.parent_id
 		LEFT JOIN posts p ON p.category_id = c.id
 		GROUP BY c.id
 		ORDER BY count(p.id) DESC, c.name`)
