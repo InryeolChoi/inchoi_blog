@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/inryeol/blog/internal/db"
 )
 
 // Category는 목록에 보여줄 카테고리 한 줄이다.
@@ -172,9 +174,9 @@ func (s *store) subtreePostCount() string {
 	return `
 	(SELECT count(*) FROM posts p WHERE ` + s.notHidden("p") + ` AND p.category_id IN (
 		WITH RECURSIVE sub(id) AS (
-			SELECT c2.id FROM categories c2 WHERE c2.id = c.id
+			SELECT c2.id FROM nav_categories c2 WHERE c2.id = c.id
 			UNION ALL
-			SELECT k.id FROM categories k JOIN sub ON k.parent_id = sub.id
+			SELECT k.id FROM nav_categories k JOIN sub ON k.parent_id = sub.id
 		) SELECT id FROM sub
 	))`
 }
@@ -221,9 +223,9 @@ func (s *store) scanCategories(rows *sql.Rows) ([]Category, error) {
 
 // TopCategories는 최상위 카테고리를 sort_order 순으로 돌려준다.
 func (s *store) TopCategories() ([]Category, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `, ` + s.coverSlug() + `, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.parent_id IS NULL AND ` + s.visibleCategory() + `
 		ORDER BY c.sort_order, c.name`)
 	if err != nil {
@@ -234,9 +236,9 @@ func (s *store) TopCategories() ([]Category, error) {
 
 // ChildCategories는 주어진 카테고리의 바로 아래 자식들을 돌려준다.
 func (s *store) ChildCategories(parentID int64) ([]Category, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE+`
 		SELECT c.id, c.name, c.slug, c.parent_id, `+s.subtreePostCount()+`, `+s.coverSlug()+`, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.parent_id = ? AND `+s.visibleCategory()+`
 		ORDER BY c.sort_order, c.name`, parentID)
 	if err != nil {
@@ -248,15 +250,15 @@ func (s *store) ChildCategories(parentID int64) ([]Category, error) {
 // CategoryBySlug는 slug로 카테고리를 찾는다. 부모까지 맞는지 함께 확인해서
 // /a/b 경로의 b가 정말 a의 자식일 때만 찾히게 한다.
 func (s *store) CategoryBySlug(slug string, parentID sql.NullInt64) (*Category, error) {
-	q := `
+	q := db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `, ` + s.coverSlug() + `, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.slug = ? AND c.parent_id IS NULL`
 	args := []any{slug}
 	if parentID.Valid {
-		q = `
+		q = db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `, ` + s.coverSlug() + `, c.source_name
-		FROM categories c
+		FROM nav_categories c
 		WHERE c.slug = ? AND c.parent_id = ?`
 		args = append(args, parentID.Int64)
 	}
@@ -735,12 +737,12 @@ func (s *store) PostBySlug(slug string) (*Post, error) {
 
 // CategoryTrail은 최상위부터 주어진 카테고리까지의 경로를 돌려준다.
 func (s *store) CategoryTrail(categoryID int64) ([]Category, error) {
-	rows, err := s.db.Query(`
-		WITH RECURSIVE up(id, name, slug, parent_id, depth) AS (
-			SELECT id, name, slug, parent_id, 0 FROM categories WHERE id = ?
+	rows, err := s.db.Query(db.NavigationCTE+`
+		, up(id, name, slug, parent_id, depth) AS (
+			SELECT id, name, slug, parent_id, 0 FROM nav_categories WHERE id = ?
 			UNION ALL
 			SELECT c.id, c.name, c.slug, c.parent_id, up.depth + 1
-			FROM categories c JOIN up ON c.id = up.parent_id
+			FROM nav_categories c JOIN up ON c.id = up.parent_id
 		)
 		SELECT id, name, slug, parent_id FROM up ORDER BY depth DESC`, categoryID)
 	if err != nil {
@@ -888,11 +890,11 @@ func (s *store) InlineDBGroups(ownerPath string) (map[string][]PostSummary, erro
 // 이름이 아니라 실제 글로 따진다 — 같은 이름이라도 분류 쪽에 더 많은 글이
 // 달려 있으면 그건 겹친 게 아니다.
 func (s *store) CategorySubtreePostSlugs(categoryID int64) (map[string]bool, error) {
-	rows, err := s.db.Query(`
-		WITH RECURSIVE sub(id) AS (
-			SELECT id FROM categories WHERE id = ?
+	rows, err := s.db.Query(db.NavigationCTE+`
+		, sub(id) AS (
+			SELECT id FROM nav_categories WHERE id = ?
 			UNION ALL
-			SELECT k.id FROM categories k JOIN sub ON k.parent_id = sub.id
+			SELECT k.id FROM nav_categories k JOIN sub ON k.parent_id = sub.id
 		)
 		SELECT p.slug FROM posts p
 		 WHERE `+s.notHidden("p")+` AND p.category_id IN (SELECT id FROM sub)`, categoryID)
@@ -936,9 +938,9 @@ type NavCategory struct {
 // 순서는 목록 페이지와 같은 규칙(sort_order, name)이다. 두 곳이 다르면 같은
 // 분류가 화면마다 다른 자리에 있게 된다.
 func (s *store) NavTree() ([]NavCategory, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(db.NavigationCTE + `
 		SELECT c.id, c.name, c.slug, c.parent_id, ` + s.subtreePostCount() + `
-		FROM categories c
+		FROM nav_categories c
 		WHERE ` + s.visibleCategory() + `
 		ORDER BY c.sort_order, c.name`)
 	if err != nil {
@@ -1190,15 +1192,15 @@ func (s *store) SitemapEntries() ([]SitemapEntry, error) {
 
 	// 분류는 경로가 조상까지 이어져야 주소가 된다(`/dev/language/…`).
 	// 카테고리는 3단계가 끝이라 재귀 CTE로 위에서부터 이어 붙인다.
-	crows, err := s.db.Query(`
-		WITH RECURSIVE tree(id, path) AS (
-			SELECT id, '/' || slug FROM categories WHERE parent_id IS NULL
+	crows, err := s.db.Query(db.NavigationCTE + `
+		, tree(id, path) AS (
+			SELECT id, '/' || slug FROM nav_categories WHERE parent_id IS NULL
 			UNION ALL
 			SELECT c.id, tree.path || '/' || c.slug
-			FROM categories c JOIN tree ON c.parent_id = tree.id
+			FROM nav_categories c JOIN tree ON c.parent_id = tree.id
 		)
 		SELECT tree.path
-		FROM tree JOIN categories c ON c.id = tree.id
+		FROM tree JOIN nav_categories c ON c.id = tree.id
 		WHERE ` + s.visibleCategory() + `
 		ORDER BY tree.path`)
 	if err != nil {
@@ -1214,4 +1216,21 @@ func (s *store) SitemapEntries() ([]SitemapEntry, error) {
 		out = append(out, SitemapEntry{Path: path})
 	}
 	return out, crows.Err()
+}
+
+// legacyLinuxPath는 통합 전 실제로 존재했던 경로만 옮긴다.
+// 예컨대 tooling의 기존 자식은 Linux 아래에서 열리던 주소가 아니다.
+func (s *store) legacyLinuxPath(child string) (string, error) {
+	var exists bool
+	err := s.db.QueryRow(db.NavigationCTE+`
+		SELECT EXISTS (SELECT 1 FROM dev_tools d WHERE ? = '' OR EXISTS (
+			SELECT 1 FROM categories c WHERE c.parent_id = d.linux_id AND c.slug = ?
+		))`, child, child).Scan(&exists)
+	if err != nil || !exists {
+		return "", err
+	}
+	if child == "" {
+		child = "리눅스-쉘"
+	}
+	return "/dev/tooling/" + url.PathEscape(child), nil
 }

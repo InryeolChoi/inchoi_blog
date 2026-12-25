@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/inryeol/blog/internal/curation"
+	"github.com/inryeol/blog/internal/db"
 	"github.com/inryeol/blog/internal/importer"
 )
 
@@ -226,7 +227,7 @@ func curationManages(pageID string) bool {
 // categories는 메타 패널이 쓸 분류 목록이다. 87개뿐이라 전부 읽어 Go에서
 // 경로를 만든다 — web.NavTree가 한 번의 조회로 트리를 그리는 것과 같다.
 func (s *store) categories() ([]CategoryRow, error) {
-	rows, err := s.db.Query(`SELECT id, name, slug, parent_id, sort_order FROM categories`)
+	rows, err := s.db.Query(db.NavigationCTE + `SELECT id, name, slug, parent_id, sort_order FROM nav_categories`)
 	if err != nil {
 		return nil, err
 	}
